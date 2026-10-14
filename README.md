@@ -2,7 +2,7 @@
 
 Aplikasi pencatatan dan pelacak keuangan pribadi (*Personal Financial Tracker*) dengan arsitektur monorepo yang terdiri dari:
 
-- **Backend**: RESTful API berkinerja tinggi menggunakan **Go (Golang)**, **Gin Framework**, **GORM**, dan database relasional **PostgreSQL**.
+- **Backend**: RESTful API **Go (Golang)**, **Gin Framework**, **GORM**, dan database relasional **PostgreSQL**.
 - **Frontend**: Aplikasi multi-platform (Android, iOS, macOS, Web) menggunakan **Flutter**.
 
 ### Setup File Environment Backend
