@@ -1,0 +1,93 @@
+# =============================================================================
+# Environment & Sensitive Files
+# =============================================================================
+.env
+.env.*
+*.env
+!.env.example
+
+# Secrets, private keys & credentials
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.pfx
+*.p12
+*.keystore
+*.jks
+secrets/
+credentials.json
+client_secret*.json
+google-services.json
+GoogleService-Info.plist
+
+# =============================================================================
+# Operating System Files
+# =============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# =============================================================================
+# IDE & Code Editor Configurations
+# =============================================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+# =============================================================================
+# Backend (Go) Build & Binary Artifacts
+# =============================================================================
+bin/
+backend/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# =============================================================================
+# Frontend (Flutter / Dart) Build & Cache Artifacts
+# =============================================================================
+**/doc/api/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+coverage/
+frontend/build/
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.pub-cache/
+frontend/.pub/
+frontend/coverage/
+frontend/android/app/debug/
+frontend/android/app/profile/
+frontend/android/app/release/
+
+# =============================================================================
+# Documentation / Internal (as configured)
+# =============================================================================
+/docs
+
+# =============================================================================
+# Temporary Files & Logs
+# =============================================================================
+*.log
+*.tmp
+tmp/
+temp/
