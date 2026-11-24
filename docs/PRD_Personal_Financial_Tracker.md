@@ -131,7 +131,7 @@ Path pada tabel relatif terhadap `/api/v1`. Endpoint yang tercantum sebagai ters
 | Dashboard dan laporan | `GET /dashboard/summary`, `/reports/category-breakdown`, `/reports/reconciliation` | Pakai timezone eksplisit, periode kalender, filter dompet pada breakdown, dan perlakuan fee/pembatalan yang konsisten di semua layar. |
 | Ekspor dan status | `POST /users/me/export`, `GET /health`, `GET /ready` | Uji format CSV dan respons pada kedua perangkat. Verifikasi backup dan readiness dari environment rilis. |
 
-Backend sudah punya model, route, logika ledger, dan migrasi baseline dalam working tree. Frontend masih template Flutter dan belum memiliki layar aplikasi terhubung ke API. Saat implementasi, gunakan `backend/routes/routes.go`, DTO aktual, dan migrasi sebagai dasar pengecekan kontrak. `docs/API_CONTRACTS.md` dan `docs/TODO_BACKEND.md` membantu menelusuri rancangan awal.
+Gunakan `backend/routes/routes.go`, DTO aktual, dan migrasi untuk mengecek kontrak API yang dipakai aplikasi Flutter. Lihat [kontrak API](API_CONTRACTS.md) dan [audit implementasi](IMPLEMENTATION_AUDIT.md) untuk detail dan status verifikasi.
 
 ### Keamanan dan operasi minimum
 

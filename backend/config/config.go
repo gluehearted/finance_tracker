@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -48,6 +49,15 @@ type DatabaseConfig struct {
 	MaxOpenConns    int
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
+}
+
+var databaseHostname = regexp.MustCompile(`^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*\.?$`)
+
+func (c *DatabaseConfig) validateHost() error {
+	if _, err := netip.ParseAddr(c.Host); err == nil || databaseHostname.MatchString(c.Host) {
+		return nil
+	}
+	return fmt.Errorf("DB_HOST must contain only a hostname or IP address (for Supabase, use the Session pooler host). Set DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD separately")
 }
 
 // JWTConfig holds JWT authentication configuration
@@ -114,6 +124,9 @@ func (c *Config) Validate() error {
 	validEnvs := map[string]bool{"development": true, "test": true, "staging": true, "production": true}
 	if !validEnvs[c.Environment] {
 		return fmt.Errorf("invalid APP_ENV: %s (must be one of: development, test, staging, production)", c.Environment)
+	}
+	if err := c.Database.validateHost(); err != nil {
+		return err
 	}
 
 	if c.Registration.Enabled && (c.Registration.InvitationCode == "" || len(c.Registration.AllowedEmails) == 0 || c.Registration.AllowedEmails[0] == "") {

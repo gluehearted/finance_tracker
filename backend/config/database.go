@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"financial-tracker-backend/migrations"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -28,6 +30,9 @@ func ConnectDatabase() error {
 		}
 		cfg = AppConfig
 	}
+	if err := cfg.Database.validateHost(); err != nil {
+		return err
+	}
 
 	dsn := cfg.Database.GetDSN()
 
@@ -36,6 +41,11 @@ func ConnectDatabase() error {
 		Logger: newGORMLogger(),
 	})
 	if err != nil {
+		// A parse error can include the raw connection string. Keep it out of logs.
+		var parseErr *pgconn.ParseConfigError
+		if errors.As(err, &parseErr) {
+			return fmt.Errorf("invalid PostgreSQL connection configuration: check DB_HOST, DB_PORT, DB_NAME, and DB_SSLMODE")
+		}
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 

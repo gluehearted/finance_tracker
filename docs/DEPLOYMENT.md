@@ -14,6 +14,8 @@ Buat proyek **Supabase Free**, pilih region dekat pengguna/Render Singapore, dan
 
 Dari tombol **Connect**, ambil host/user persis dari **Session pooler**, port 5432, bila host API menggunakan IPv4. Jangan menebak hostname pooler. Gunakan koneksi langsung untuk migrasi/backup bila jaringan mendukung IPv6; sesuaikan dengan [panduan koneksi resmi](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
+Di `DB_HOST`, isi hostname seperti `aws-1-ap-southeast-1.pooler.supabase.com`. Masukkan port, nama database, username, dan password pada variabel masing-masing. Isi `DB_PASSWORD` dengan password asli dari Supabase. Backend akan mengodekan karakter khusus saat membentuk URL koneksi.
+
 Konfigurasi operator di environment lokal yang tidak masuk git:
 
 ```dotenv
