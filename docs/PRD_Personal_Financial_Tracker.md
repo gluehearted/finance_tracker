@@ -1,698 +1,176 @@
-# Product Requirement Document (PRD)
-
-## Personal Financial Tracker & Multi-Wallet App
-
-**Versi:** 1.0  
-**Status:** Draft untuk implementasi MVP  
-**Tanggal:** 13 Oktober 2026  
-**Nama produk:** Belum ditetapkan (working title: Personal Financial Tracker)  
-**Platform target:** Android dan iOS; macOS desktop sebagai target tambahan  
-**Dokumen ini:** Acuan kebutuhan produk, arsitektur, keamanan, pengujian, dan rilis komersial.
-
----
-
-## Daftar Isi
-
-1. Ringkasan Eksekutif
-2. Visi, Tujuan, dan Ukuran Keberhasilan
-3. Pengguna dan Skenario Utama
-4. Platform dan Teknologi
-5. Ruang Lingkup Fungsional
-6. Model Data dan Aturan Database
-7. API Specification
-8. Keamanan, Privasi, dan Multi-User
-9. UI/UX dan Identitas Visual Bertema Kucing
-10. Non-Functional Requirements
-11. Strategi Pengujian dan Acceptance Criteria
-12. Roadmap Implementasi
-13. Kesiapan Komersial dan Distribusi Store
-14. Risiko Utama dan Mitigasi
-15. Keputusan Produk yang Masih Perlu Dikunci
-16. Referensi Kebijakan Eksternal
-
-\newpage
-
-## 1. Ringkasan Eksekutif
-
-Personal Financial Tracker adalah aplikasi pencatatan dan pengelolaan keuangan pribadi yang membantu pengguna mencatat pemasukan, pengeluaran, transfer antar-dompet, serta memahami arus kasnya. Pengguna dapat membuat beberapa dompet, misalnya Tunai, BCA, Mandiri, GoPay, atau rekening investasi, kemudian melihat saldo dan histori secara terpusat.
-
-Aplikasi menggunakan model multi-user: setiap pengguna memiliki akun dan hanya dapat mengakses data miliknya sendiri. Backend menyediakan REST API menggunakan Go, Gin, GORM, dan PostgreSQL. Flutter digunakan untuk membangun aplikasi Android dan iOS, dengan macOS sebagai target tambahan. Aplikasi disiapkan untuk dikomersialkan dan dipublikasikan melalui Google Play serta Apple App Store setelah memenuhi persyaratan keamanan, privasi, operasional, dan distribusi platform.
-
-Arsitektur saldo menggunakan kombinasi **`wallets.balance` + `ledger_entries`**. `ledger_entries` menjadi catatan mutasi yang bersifat append-only dan menjadi dasar rekonsiliasi; `wallets.balance` menyimpan saldo terkini agar pembacaan dashboard tetap cepat. Setiap perubahan saldo dan pencatatan mutasi harus dilakukan dalam satu transaksi database yang atomik.
-
-Antarmuka memiliki identitas visual bertema kucing yang ramah tetapi tetap matang dan tepercaya untuk aplikasi keuangan. Mascot tidak menjadi penghalang untuk merilis MVP: versi awal dapat memakai ilustrasi statis atau aset berlisensi yang penggunaannya untuk komersial telah diverifikasi. Animasi dan karakter original yang lebih kompleks merupakan peningkatan opsional.
-
-**Batasan produk penting:** transfer dalam aplikasi adalah pencatatan perpindahan saldo antar-dompet yang dikelola di aplikasi. Aplikasi tidak memindahkan dana sungguhan antar-rekening bank, tidak menjadi dompet elektronik berizin, dan tidak menghubungkan rekening bank secara otomatis pada MVP.
-
-## 2. Visi, Tujuan, dan Ukuran Keberhasilan
-
-### 2.1 Visi
-
-Menyediakan pencatatan keuangan pribadi yang cepat, aman, mudah dipahami, dan menyenangkan digunakan tanpa mengorbankan keakuratan saldo maupun privasi pengguna.
-
-### 2.2 Tujuan produk
-
-1. Pengguna dapat mencatat pemasukan, pengeluaran, dan transfer antar-dompet dalam beberapa langkah.
-2. Saldo per dompet dan ringkasan keuangan konsisten dengan histori mutasi.
-3. Pengguna dapat melihat histori transaksi dan menganalisis arus kas berdasarkan periode, kategori, dan dompet.
-4. Data antar-pengguna terisolasi, akses terautentikasi, dan operasi finansial terlindungi dari pemrosesan ganda.
-5. Fondasi produksi mencakup pemulihan akun, ekspor data, permintaan penghapusan akun, backup, observability, dan kesiapan publikasi store.
-6. Identitas kucing membuat aplikasi terasa hangat tanpa mengurangi keterbacaan, aksesibilitas, atau kesan tepercaya.
-
-### 2.3 Indikator keberhasilan MVP
-
-Target awal berikut akan dievaluasi melalui pengujian internal dan beta, lalu disesuaikan berdasarkan data penggunaan nyata.
-
-| Area | Kriteria keberhasilan awal |
-|---|---|
-| Keakuratan saldo | Tidak ada saldo tidak konsisten pada automated concurrency tests dan reconciliation checks |
-| Transfer | Tidak ada transfer ganda saat request yang sama dikirim ulang dengan idempotency key yang sama |
-| Isolasi pengguna | Seluruh pengujian akses silang user gagal dengan akses ditolak atau respons 404 yang aman |
-| Kegunaan | Pengguna beta dapat membuat dompet serta mencatat income, expense, dan transfer tanpa panduan eksternal |
-| Performa | Pada lingkungan uji yang ditentukan, target awal p95 API baca <= 250 ms dan operasi tulis <= 500 ms; waktu jaringan client di luar pengukuran server |
-| Reliability | Kegagalan proses transfer tidak menyisakan perubahan parsial pada saldo, transaksi, atau ledger |
-| Kesiapan rilis | Privacy policy, data disclosures, alur penghapusan akun, support URL, backup/restore test, dan store assets telah diverifikasi |
-
-Angka performa adalah target awal, bukan jaminan yang berlaku untuk semua kondisi. Beban uji, ukuran database, konfigurasi server, serta metode pengukuran harus dicatat.
-
-### 2.4 Di luar scope MVP
-
-- Transfer uang sungguhan, payment processing, penerimaan dana, atau penyimpanan dana pengguna.
-- Integrasi otomatis dengan bank, Open Banking, payment gateway, atau pengambilan mutasi rekening.
-- Multi-currency dan konversi nilai tukar; MVP menggunakan IDR.
-- Investasi, rekomendasi investasi, pinjaman, credit scoring, atau nasihat keuangan.
-- Sinkronisasi offline dengan conflict resolution.
-- Paket langganan berbayar, iklan, referral, dan gamifikasi kompleks. Model monetisasi dapat diputuskan setelah validasi produk.
-- Panel administrasi yang dapat membaca isi transaksi pengguna secara bebas.
-
-## 3. Pengguna dan Skenario Utama
-
-### 3.1 Target pengguna
-
-- Individu yang mencatat keuangan pribadi secara manual.
-- Pengguna yang memiliki beberapa sumber saldo, seperti tunai, bank, dan e-wallet.
-- Pengguna yang ingin mengevaluasi pemasukan, pengeluaran, dan biaya administrasi transfer.
-- Pengguna yang menyukai visual ramah, tetapi tetap membutuhkan angka dan histori yang jelas.
-
-### 3.2 Skenario penggunaan
-
-1. Pengguna mendaftar, memverifikasi email bila verifikasi diaktifkan, dan mendapat dompet default Tunai dengan saldo nol.
-2. Pengguna membuat dompet BCA dengan saldo awal. Sistem membukukan saldo awal melalui transaksi pembukaan saldo, bukan dengan mengubah saldo secara langsung tanpa ledger.
-3. Pengguna mencatat pengeluaran makan Rp35.000 dari dompet Tunai dengan kategori Makanan.
-4. Pengguna memindahkan Rp100.000 dari BCA ke GoPay dengan biaya admin Rp2.500. Saldo BCA berkurang Rp102.500 dan saldo GoPay bertambah Rp100.000.
-5. Pengguna membuka dashboard bulanan, memeriksa pengeluaran berdasarkan kategori, dan melihat biaya admin secara terpisah.
-6. Pengguna mengekspor transaksi untuk backup pribadi atau mengajukan penghapusan akun melalui pengaturan aplikasi.
-
-## 4. Platform dan Teknologi
-
-### 4.1 Stack inti
-
-| Lapisan | Teknologi / keputusan |
-|---|---|
-| Repository | Monorepo dengan folder `backend/`, `frontend/`, `docs/`, dan konfigurasi deployment |
-| Backend | Go 1.22+ (gunakan versi stabil yang didukung saat implementasi), Gin, GORM |
-| Database | PostgreSQL; development lokal, produksi menggunakan layanan managed PostgreSQL |
-| Frontend | Flutter stable dan Dart |
-| State management | Pilih satu pola konsisten, direkomendasikan Riverpod atau Bloc; jangan mencampur banyak pola tanpa alasan |
-| HTTP client | Dio atau client HTTP sejenis dengan interceptor teruji |
-| Secret/token storage | Secure storage platform yang sesuai di Android/iOS/macOS; jangan simpan token di plaintext storage biasa |
-| API | REST JSON di bawah `/api/v1` melalui HTTPS |
-| Auth | JWT access token berumur pendek + refresh token yang dapat dicabut dan dirotasi |
-| Password | Bcrypt dengan cost yang dikonfigurasi dan diuji pada target deployment |
-| Database migration | Migration berversi yang dijalankan secara terkontrol; hindari perubahan schema produksi yang tidak terlacak |
-| Deployment | Backend stateless dalam container atau layanan setara; database managed, TLS, backup, monitoring, dan pemisahan environment |
-
-### 4.2 Target platform
-
-- **MVP store launch:** Android dan iOS.
-- **Target tambahan:** macOS desktop; UI desktop menggunakan layout adaptif dan mendukung keyboard/mouse.
-- Target iOS memerlukan build/signing melalui toolchain Apple (Xcode dan akun developer yang sesuai).
-- Google Play dan Apple App Store bukan sekadar tujuan build: distribusi memerlukan metadata store, privacy disclosures, proses peninjauan, kebijakan account deletion, serta pengujian di perangkat nyata.
-
-### 4.3 Prinsip arsitektur
-
-1. **API sebagai boundary keamanan:** Flutter tidak mengakses PostgreSQL secara langsung dan tidak menyimpan kredensial database.
-2. **Multi-tenant by ownership:** setiap data pengguna terhubung ke `user_id`; akses selalu ditentukan oleh identitas hasil autentikasi, bukan `user_id` yang dikirim client.
-3. **Domain service:** aturan saldo dan transfer berada di service layer backend, bukan hanya pada handler HTTP atau validasi UI.
-4. **Atomic writes:** transaksi bisnis, ledger entries, dan saldo wallet diperbarui dalam satu database transaction.
-5. **Ledger append-only:** mutasi finansial yang sudah diposting tidak dihapus atau diedit diam-diam; koreksi dilakukan dengan transaksi reversal dan transaksi pengganti.
-6. **Least privilege:** kredensial runtime database hanya memperoleh izin yang dibutuhkan. Akses operasional dan dukungan dibatasi serta diaudit.
-7. **Observable and recoverable:** log terstruktur, health/readiness checks, backup, dan pengujian pemulihan termasuk bagian produk produksi.
-
-### 4.4 Deployment produksi yang disarankan
-
-`Flutter App (Android/iOS/macOS) -> HTTPS API -> Go/Gin service -> PostgreSQL managed`
-
-Layanan backend harus dapat dijalankan lebih dari satu instance tanpa menyimpan state sesi penting di memori lokal. Database berada pada jaringan dan kebijakan akses yang sesuai, koneksi terenkripsi, secret disediakan melalui environment/secret manager, dan backup diuji secara berkala. Cache, message broker, atau microservices tidak diperlukan untuk MVP kecuali hasil pengukuran menunjukkan kebutuhan nyata.
-
-## 5. Ruang Lingkup Fungsional
-
-### 5.1 Autentikasi dan akun pengguna
-
-**FR-AUTH-01 — Registrasi:** pengguna dapat mendaftar dengan nama tampilan, email, dan password. Email dinormalisasi dan keunikannya dijamin oleh constraint database.
-
-**FR-AUTH-02 — Provisioning awal:** setelah registrasi berhasil, sistem membuat user, dompet default Tunai, dan kategori awal dalam satu transaksi database. Jika salah satu pembuatan gagal, seluruh proses registrasi di-rollback.
-
-**FR-AUTH-03 — Login:** sistem memvalidasi kredensial dan menerbitkan access token. Pesan kegagalan tidak membocorkan apakah suatu email terdaftar.
-
-**FR-AUTH-04 — Siklus token:** access token memiliki umur pendek (nilai awal 15 menit). Refresh token disimpan dalam bentuk hash di server, memiliki masa berlaku yang ditentukan (nilai awal 30 hari), dirotasi ketika digunakan, serta dapat dicabut pada logout atau insiden keamanan.
-
-**FR-AUTH-05 — Validasi token:** backend memvalidasi signature, algoritma yang diizinkan secara eksplisit, expiry, issuer/audience bila dipakai, dan status sesi. Secret JWT harus acak, kuat, dipisahkan per environment, dan tidak disimpan dalam repository.
-
-**FR-AUTH-06 — Password security:** password diproses dengan Bcrypt dan tidak pernah disimpan atau dicatat dalam log sebagai plaintext. Cost dikonfigurasi setelah benchmark di lingkungan target; nilai awal boleh menggunakan cost 10 tetapi wajib dievaluasi sebelum rilis.
-
-**FR-AUTH-07 — Brute-force protection:** login dan endpoint sensitif diberi rate limiting, pembatasan percobaan, dan log keamanan yang tidak memuat password/token.
-
-**FR-AUTH-08 — Account recovery:** pengguna dapat meminta reset password melalui mekanisme token sekali pakai dengan expiry. Token reset disimpan dengan aman dan invalid setelah digunakan.
-
-**FR-AUTH-09 — Email verification:** verifikasi email disediakan untuk produksi atau sebelum fitur pemulihan akun diaktifkan secara penuh. Kebijakan verifikasi harus konsisten antara API dan UI.
-
-**FR-AUTH-10 — Logout:** refresh session dicabut di server. Client menghapus access/refresh token dari secure storage.
-
-**FR-AUTH-11 — Account deletion:** pengguna dapat memulai penghapusan akun dari aplikasi dan melalui URL web publik yang dapat diakses tanpa harus membuka aplikasi. Proses mengonfirmasi identitas, menjelaskan dampak penghapusan, dan menghapus data terkait kecuali data tertentu wajib dipertahankan berdasarkan kewajiban hukum yang telah ditinjau.
-
-**FR-AUTH-12 — Profil:** pengguna dapat melihat dan memperbarui nama tampilan serta mengakses pengaturan keamanan, ekspor data, privacy policy, support, dan account deletion.
-
-### 5.2 Dompet (wallets)
-
-**FR-WALLET-01 — Buat wallet:** pengguna dapat membuat dompet dengan nama, tipe (Cash, Bank, E-Wallet, Investment, Other), dan saldo awal opsional.
-
-**FR-WALLET-02 — Opening balance:** apabila saldo awal diisi, sistem mencatatnya sebagai transaksi `OPENING_BALANCE` dan ledger entry. Dilarang mengatur kolom saldo langsung tanpa catatan mutasi.
-
-**FR-WALLET-03 — Daftar/detail wallet:** menampilkan nama, tipe, saldo terkini, status aktif/arsip, dan waktu pembaruan.
-
-**FR-WALLET-04 — Edit wallet:** pengguna dapat mengubah metadata seperti nama dan tipe tanpa mengubah histori finansial.
-
-**FR-WALLET-05 — Arsip wallet:** wallet yang telah memiliki histori transaksi tidak dapat dihapus permanen melalui alur normal. Wallet dapat diarsipkan sehingga tidak tersedia untuk transaksi baru, tetapi tetap terlihat pada transaksi lama.
-
-**FR-WALLET-06 — Delete wallet:** wallet tanpa ledger entries boleh dihapus bila bukan satu-satunya wallet default aktif. Tidak ada cascade delete dari wallet ke transaksi/ledger.
-
-**FR-WALLET-07 — Default wallet:** tepat satu wallet aktif dapat menjadi default per pengguna. Aturan ditegakkan di database, misalnya melalui partial unique index untuk wallet aktif yang `is_default = true`.
-
-**FR-WALLET-08 — Saldo tidak negatif:** saldo tidak boleh turun di bawah nol pada MVP. Validasi saldo dilakukan di service setelah row lock diperoleh dan dilindungi dengan constraint database bila sesuai.
-
-**FR-WALLET-09 — Total balance:** total saldo adalah agregasi saldo semua wallet aktif milik user dalam mata uang IDR yang sama. Saldo wallet arsip tetap dapat ditampilkan pada detail/history, sedangkan kebijakan inklusi dalam total harus konsisten dan dinyatakan di UI.
-
-### 5.3 Transaksi pemasukan dan pengeluaran
-
-**FR-TX-01 — Income:** pengguna mencatat nominal positif, wallet tujuan, kategori income, tanggal transaksi, dan deskripsi opsional. Saldo wallet bertambah dan ledger entry positif dicatat secara atomik.
-
-**FR-TX-02 — Expense:** pengguna mencatat nominal positif, wallet sumber, kategori expense, tanggal transaksi, dan deskripsi opsional. Saldo wallet berkurang dan ledger entry negatif dicatat secara atomik.
-
-**FR-TX-03 — History:** pengguna melihat transaksi dengan detail tanggal, tipe, nominal, wallet, kategori, deskripsi, dan status. Daftar mendukung pagination, sorting, serta filter berdasarkan rentang tanggal, wallet, kategori, dan tipe.
-
-**FR-TX-04 — Correction:** transaksi yang telah diposting tidak boleh dihapus atau diubah secara diam-diam. Kesalahan nominal atau wallet diperbaiki dengan alur reversal yang membukukan mutasi pembalik, lalu transaksi pengganti bila diperlukan. Koreksi harus memiliki hubungan ke transaksi asal dan alasan yang dapat ditelusuri.
-
-**FR-TX-05 — Metadata correction:** bila produk mengizinkan edit deskripsi/kategori/tanggal setelah diposting, perubahan tersebut harus tercatat dalam audit trail. Untuk MVP paling aman, data finansial utama dianggap immutable; koreksi dilakukan melalui reversal/replacement.
-
-**FR-TX-06 — Duplicate prevention:** operasi create/transfer menerima `Idempotency-Key` untuk mencegah request ulang membukukan transaksi ganda. Key disimpan dengan unique constraint dalam scope user dan endpoint/operasi yang sesuai.
-
-**FR-TX-07 — Validation:** amount harus lebih besar dari nol; currency pada MVP selalu IDR; nominal menggunakan integer rupiah di Go dan `BIGINT` di PostgreSQL. Floating-point tidak digunakan untuk perhitungan uang.
-
-### 5.4 Transfer antar-dompet
-
-**FR-TRANSFER-01 — Transfer internal:** pengguna memilih wallet asal, wallet tujuan, amount, admin fee, tanggal, dan catatan opsional.
-
-**FR-TRANSFER-02 — Arti amount:** `amount` adalah nominal yang diterima wallet tujuan. Total debit wallet asal adalah `amount + admin_fee`.
-
-**FR-TRANSFER-03 — Validasi transfer:** wallet asal dan tujuan harus berbeda, dimiliki user yang sama, aktif, dan dalam IDR. Amount harus positif, admin fee >= 0, dan saldo sumber harus cukup untuk `amount + admin_fee`.
-
-**FR-TRANSFER-04 — ACID:** dalam satu transaksi PostgreSQL, sistem mengunci kedua wallet menggunakan row-level lock (`SELECT ... FOR UPDATE`, yang dapat diterapkan melalui GORM locking clause), memvalidasi ulang saldo, menulis transaksi serta ledger entries, memperbarui `wallets.balance`, lalu commit. Kegagalan pada langkah mana pun menyebabkan rollback penuh.
-
-**FR-TRANSFER-05 — Deadlock mitigation:** row lock untuk banyak wallet diperoleh dengan urutan deterministik (misalnya urutan UUID) agar pola penguncian konsisten.
-
-**FR-TRANSFER-06 — Idempotency:** pengiriman ulang request dengan user dan key yang sama mengembalikan hasil operasi sebelumnya dan tidak membuat transaksi baru. Key yang sama dengan payload berbeda ditolak sebagai konflik.
-
-**FR-TRANSFER-07 — Fee reporting:** biaya admin ditampilkan sebagai komponen terpisah dari principal transfer dan dihitung ke pengeluaran/arus kas keluar. Untuk breakdown kategori, `admin_fee` dipetakan ke kategori sistem `Biaya Admin` secara perhitungan. Transfer principal sendiri bukan income atau expense pada laporan gabungan semua wallet. Biaya admin tidak boleh dihitung ganda atau menghasilkan debit ledger kedua.
-
-**FR-TRANSFER-08 — Disclosure:** UI menjelaskan bahwa transfer adalah pencatatan internal dalam aplikasi, bukan instruksi pemindahan dana nyata melalui bank.
-
-### 5.5 Ledger dan konsistensi saldo
-
-**FR-LEDGER-01 — Ledger append-only:** entry yang telah diposting tidak boleh dihapus atau ditimpa melalui alur aplikasi. Koreksi dilakukan dengan entry/transaction baru yang mengimbangi mutasi sebelumnya.
-
-**FR-LEDGER-02 — Wallet balance projection:** `wallets.balance` adalah saldo terkini yang disimpan agar pembacaan cepat. Nilai ini diperbarui bersamaan dengan ledger dalam satu database transaction.
-
-**FR-LEDGER-03 — Single write path:** hanya service domain transaksi yang boleh membukukan perubahan finansial. Endpoint lain tidak boleh memperbarui `wallets.balance` secara langsung.
-
-**FR-LEDGER-04 — Reconciliation:** sediakan command/job operasional yang membandingkan `wallets.balance` dengan `SUM(ledger_entries.amount_delta)` per wallet. Mismatch menghasilkan alert/log dan tidak diperbaiki secara diam-diam tanpa audit.
-
-**FR-LEDGER-05 — Database constraints:** foreign key, unique constraints, check constraints, dan index digunakan untuk menjaga integritas. Akses database runtime tidak boleh dipakai oleh client langsung.
-
-**FR-LEDGER-06 — Ledger semantics:** `ledger_entries` pada MVP adalah ledger mutasi wallet, bukan sistem akuntansi double-entry penuh. Total seluruh delta ledger tidak selalu nol karena income/expense merupakan arus masuk/keluar dari lingkup wallet yang dilacak. Jika kelak diperlukan double-entry accounting formal, desain akun lawan perlu ditambahkan secara eksplisit.
-
-### 5.6 Kategori
-
-**FR-CAT-01 — Default categories:** sistem menyediakan kategori awal untuk income dan expense, misalnya Gaji, Bonus, Makanan, Transportasi, Tagihan, Belanja, Kesehatan, Hiburan, dan Biaya Admin.
-
-**FR-CAT-02 — Custom categories:** pengguna dapat membuat, mengganti nama, dan mengarsipkan kategori miliknya sendiri berdasarkan tipe income/expense.
-
-**FR-CAT-03 — Type consistency:** kategori income hanya boleh dipakai oleh transaksi income; kategori expense hanya oleh transaksi expense. Transfer principal tidak memerlukan kategori income/expense.
-
-**FR-CAT-04 — Referential integrity:** kategori yang telah direferensikan transaksi tidak dihapus secara cascading. Kategori dapat diarsipkan dan tetap terlihat pada histori.
-
-**FR-CAT-05 — System category:** kategori `Biaya Admin` dibuat sebagai kategori sistem yang dilindungi. Biaya admin transfer dipetakan ke kategori ini dalam perhitungan laporan tanpa membuat debit ledger kedua; pengguna tidak boleh menghapus atau mengganti tipe kategori sistem tersebut.
-
-### 5.7 Dashboard dan laporan
-
-**FR-DASH-01 — Summary:** dashboard menampilkan total saldo, income, expense, biaya admin, dan net cash flow sesuai periode.
-
-**FR-DASH-02 — Periods:** periode standar mencakup bulan berjalan, bulan sebelumnya, 7 hari, 30 hari, dan rentang tanggal kustom.
-
-**FR-DASH-03 — Breakdown:** tampilkan pengeluaran berdasarkan kategori serta saldo per wallet. Biaya admin ditampilkan dalam kategori sistem `Biaya Admin` berdasarkan nilai `admin_fee`, tanpa menggandakan debit. Gunakan label dan angka yang jelas; grafik tidak boleh menggantikan tabel/angka penting.
-
-**FR-DASH-04 — Calculation rules:** income hanya berasal dari transaksi income; expense mencakup expense transactions dan admin fee transfer; transfer principal tidak dihitung sebagai income/expense pada ringkasan gabungan; opening balance tidak dihitung sebagai income periode.
-
-**FR-DASH-05 — Filtering:** semua query laporan dibatasi oleh authenticated `user_id` dan menggunakan index/query plan yang diuji pada data contoh realistis.
-
-### 5.8 Ekspor dan privasi data
-
-**FR-PRIV-01 — Export:** pengguna dapat mengekspor histori transaksinya sendiri dalam CSV pada MVP. Format, zona waktu, dan currency dijelaskan di UI.
-
-**FR-PRIV-02 — Privacy policy:** aplikasi menyediakan privacy policy yang dapat diakses secara publik dan dari dalam aplikasi. Dokumen menjelaskan data yang dikumpulkan, tujuan pemrosesan, retensi, penyedia layanan yang relevan, serta proses hak pengguna.
-
-**FR-PRIV-03 — Account deletion:** pengguna dapat memulai penghapusan akun dalam aplikasi. URL web publik untuk permintaan penghapusan juga disediakan. Proses menghapus data akun dan data finansial terkait kecuali retensi tertentu memang diwajibkan hukum; pengecualian harus jelas dalam privacy policy dan ditinjau secara hukum.
-
-**FR-PRIV-04 — Data minimization:** jangan meminta akses kontak, lokasi, SMS, foto, atau permission lain yang tidak diperlukan oleh fungsi MVP.
-
-**FR-PRIV-05 — Store disclosures:** isi Google Play Data safety dan Apple App Privacy harus cocok dengan praktik aktual aplikasi, backend, analytics, crash-reporting SDK, dan vendor pihak ketiga. Data disclosure ditinjau ulang pada setiap perubahan signifikan.
-
-### 5.9 Pengalaman aplikasi dan setting
-
-**FR-APP-01 — First-run onboarding:** onboarding menjelaskan fungsi utama, batasan transfer sebagai pencatatan internal, dan privasi dengan bahasa singkat.
-
-**FR-APP-02 — Currency:** semua nominal diformat sebagai Rupiah (IDR) pada MVP.
-
-**FR-APP-03 — Balance privacy:** sediakan kontrol untuk menyamarkan nominal saldo saat pengguna berada di tempat umum.
-
-**FR-APP-04 — Network/error state:** semua alur memiliki loading, empty, offline/network error, validation error, dan retry state yang tidak menyebabkan transaksi ganda.
-
-**FR-APP-05 — Platform adaptation:** navigasi, form, keyboard, ukuran jendela, safe area, dan interaksi dirancang sesuai platform. Desktop tidak boleh sekadar meregangkan tampilan ponsel.
-
-## 6. Model Data dan Aturan Database
-
-### 6.1 Entitas inti
-
-#### `users`
-
-| Kolom | Tipe konseptual | Ketentuan |
-|---|---|---|
-| `id` | UUID PK | Dibuat server |
-| `email` | text/citext unique | Dinormalisasi; tidak boleh duplikat |
-| `password_hash` | text | Bcrypt; tidak pernah dikirim kembali ke client |
-| `display_name` | text | Wajib, batas panjang ditentukan |
-| `status` | enum/text | Misalnya active, pending_verification, deletion_pending |
-| `email_verified_at` | timestamptz nullable | Terisi jika diverifikasi |
-| `created_at`, `updated_at` | timestamptz | Audit lifecycle |
-| `deleted_at` | nullable | Opsional untuk soft-delete tahap awal; bukan pengganti proses penghapusan data sebenarnya |
-
-#### `wallets`
-
-| Kolom | Tipe konseptual | Ketentuan |
-|---|---|---|
-| `id` | UUID PK | Dibuat server |
-| `user_id` | UUID FK users | Wajib; index |
-| `name` | text | Wajib, panjang terbatas |
-| `wallet_type` | enum/text | cash, bank, e_wallet, investment, other |
-| `currency` | char(3) | `IDR` untuk MVP |
-| `balance` | BIGINT | Saldo terkini dalam rupiah; CHECK >= 0 |
-| `is_default` | boolean | Satu wallet default aktif per user |
-| `is_archived` | boolean | Wallet arsip tidak boleh dipakai transaksi baru |
-| `created_at`, `updated_at` | timestamptz | Audit lifecycle |
-
-#### `transactions`
-
-| Kolom | Tipe konseptual | Ketentuan |
-|---|---|---|
-| `id` | UUID PK | ID transaksi bisnis |
-| `user_id` | UUID FK users | Wajib; semua operasi dibatasi owner |
-| `type` | enum/text | income, expense, transfer, opening_balance, reversal |
-| `amount` | BIGINT | Nominal pokok positif; dalam IDR |
-| `admin_fee` | BIGINT | Default 0; >= 0; digunakan pada transfer |
-| `source_wallet_id` | UUID FK wallets nullable | Terisi untuk expense, transfer, dan tipe relevan lainnya |
-| `destination_wallet_id` | UUID FK wallets nullable | Terisi untuk income, opening balance, transfer |
-| `category_id` | UUID FK categories nullable | Hanya untuk tipe yang sesuai |
-| `description` | text nullable | Keterangan pengguna |
-| `transaction_at` | timestamptz | Waktu transaksi secara finansial |
-| `status` | enum/text | posted, reversed; status draft dapat ditambahkan jika diperlukan |
-| `reversal_of_transaction_id` | UUID nullable | Menghubungkan koreksi dengan transaksi asal |
-| `idempotency_key` | text nullable | Unique per user/operasi; untuk request yang mendukung idempotency |
-| `created_at` | timestamptz | Waktu dicatat di sistem |
-
-Aturan kombinasi kolom: income menggunakan `destination_wallet_id`; expense menggunakan `source_wallet_id`; transfer menggunakan kedua wallet; opening balance menggunakan wallet tujuan (atau aturan konsisten yang dipilih); reversal mengacu ke transaksi asal dan menghasilkan ledger entries pembalik. Kombinasi wajib ditegakkan melalui validasi service dan CHECK constraints yang sesuai.
-
-#### `ledger_entries`
-
-| Kolom | Tipe konseptual | Ketentuan |
-|---|---|---|
-| `id` | UUID PK | Satu entry mutasi |
-| `user_id` | UUID FK users | Berguna untuk ownership filtering dan validasi |
-| `transaction_id` | UUID FK transactions | Transaksi bisnis asal |
-| `wallet_id` | UUID FK wallets | Wallet yang saldonya berubah |
-| `amount_delta` | BIGINT | Nilai signed; positif menambah saldo, negatif mengurangi saldo; tidak boleh nol |
-| `created_at` | timestamptz | Waktu entry dibukukan |
-
-Constraint yang disarankan: `UNIQUE(transaction_id, wallet_id)` apabila desain menjamin maksimal satu entry per wallet dalam satu transaksi; `CHECK(amount_delta <> 0)`; foreign keys; index pada `(wallet_id, created_at)` dan `transaction_id`. Reversal dibuat sebagai transaksi baru, sehingga tidak perlu mengubah entry lama.
-
-#### `categories`
-
-| Kolom | Tipe konseptual | Ketentuan |
-|---|---|---|
-| `id` | UUID PK | Dibuat server |
-| `user_id` | UUID FK users | Kategori scoped per user pada MVP |
-| `name` | text | Wajib; keunikan case-insensitive per user dan type |
-| `type` | enum/text | income atau expense |
-| `is_archived` | boolean | Kategori yang sudah dipakai tetap tersimpan |
-| `is_system` | boolean | Melindungi kategori bawaan tertentu, termasuk Biaya Admin |
-| `created_at`, `updated_at` | timestamptz | Audit lifecycle |
-
-#### `refresh_sessions` / `auth_sessions`
-
-Simpan `id`, `user_id`, hash refresh token, expiry, revoked timestamp, created timestamp, dan metadata minimal yang diperlukan untuk keamanan. Jangan simpan refresh token plaintext.
-
-#### `audit_events` (direkomendasikan)
-
-Simpan event penting seperti login berhasil/gagal (tanpa rahasia), perubahan keamanan, permintaan penghapusan akun, dan koreksi transaksi. Batasi akses, masa retensi, serta data yang dicatat. Jangan memasukkan password, token, atau seluruh payload finansial ke log aplikasi secara otomatis.
-
-### 6.2 Aturan mutasi saldo
-
-- **Income A:** ledger entry wallet `+A`; `wallets.balance += A`.
-- **Expense A:** ledger entry wallet `-A`; `wallets.balance -= A` setelah validasi saldo.
-- **Transfer A, fee F:** entry wallet sumber `-(A + F)` dan wallet tujuan `+A`; `wallets.balance` sumber turun `A + F`, wallet tujuan naik `A`.
-- **Opening balance A:** entry `+A` dan saldo wallet naik A melalui transaksi pembukaan saldo.
-- **Reversal:** buat entry berlawanan dengan dampak transaksi asal lalu tandai relasi reversal; jangan menghapus entry asal.
-
-Untuk pelaporan, transfer pokok tidak dianggap income/expense pada total gabungan wallet; `admin_fee` dihitung sebagai pengeluaran. Pastikan rumus laporan tidak menjumlah biaya admin dua kali.
-
-### 6.3 Konsistensi dan rekonsiliasi
-
-Transaksi database harus mencakup seluruh operasi berikut sesuai jenis transaksi: lock wallet terkait, validasi ownership dan status, validasi saldo, pembuatan transaksi, pembuatan ledger entries, update saldo, pencatatan idempotency key, lalu commit. Jika terjadi error, rollback semuanya.
-
-Reconciliation job/command menghitung `SUM(amount_delta)` per wallet dan membandingkannya dengan `wallets.balance`. Karena saldo awal wallet juga harus dibukukan sebagai ledger, hasil sum seharusnya cocok dengan saldo tersimpan. Rekonsiliasi sebaiknya dijalankan pada jadwal yang ditetapkan dan dapat dijalankan manual saat investigasi. Jangan melakukan auto-correction tanpa event audit.
-
-### 6.4 Index dan migration
-
-- Index foreign key dan kolom filter yang sering dipakai.
-- Index transaksi menurut owner dan tanggal, misalnya `(user_id, transaction_at DESC, id)`.
-- Unique constraint untuk normalized email, idempotency scope, dan satu wallet default aktif per user.
-- Gunakan migration berversi dan review perubahan skema.
-- Hindari cascade delete dari `users`/`wallets` ke ledger saat transaksi normal. Penghapusan akun harus menggunakan workflow eksplisit dan aman.
-
-## 7. API Specification
-
-Semua endpoint dilayani melalui HTTPS. Kecuali endpoint publik, request wajib menyertakan `Authorization: Bearer <access_token>`. Endpoint tulis finansial yang mendukung idempotency menerima `Idempotency-Key`.
-
-### 7.1 Endpoint utama
-
-| Method | Endpoint | Access | Tujuan |
-|---|---|---|---|
-| GET | `/api/v1/health` | Public | Liveness sederhana, tanpa detail internal |
-| GET | `/api/v1/ready` | Internal/controlled | Readiness termasuk koneksi dependency; jangan bocorkan secret |
-| POST | `/api/v1/auth/register` | Public | Registrasi + provisioning awal atomik |
-| POST | `/api/v1/auth/login` | Public | Validasi kredensial dan token |
-| POST | `/api/v1/auth/refresh` | Public + refresh token | Rotasi refresh token dan access token baru |
-| POST | `/api/v1/auth/logout` | Protected | Revoke refresh session |
-| POST | `/api/v1/auth/forgot-password` | Public | Memulai reset password dengan respons yang tidak membocorkan email |
-| POST | `/api/v1/auth/reset-password` | Public + reset token | Mengganti password |
-| GET | `/api/v1/users/me` | Protected | Profil pengguna aktif |
-| PATCH | `/api/v1/users/me` | Protected | Mengubah nama tampilan |
-| POST | `/api/v1/users/me/export` | Protected | Memulai atau menghasilkan ekspor data |
-| DELETE | `/api/v1/users/me` | Protected + re-auth | Memulai penghapusan akun dan data |
-| GET | `/api/v1/wallets` | Protected | Daftar wallet user |
-| POST | `/api/v1/wallets` | Protected | Membuat wallet/initial balance transaction |
-| GET | `/api/v1/wallets/{id}` | Protected | Detail wallet milik user |
-| PATCH | `/api/v1/wallets/{id}` | Protected | Memperbarui metadata atau default status |
-| POST | `/api/v1/wallets/{id}/archive` | Protected | Mengarsipkan wallet |
-| DELETE | `/api/v1/wallets/{id}` | Protected | Menghapus wallet kosong yang memenuhi aturan |
-| GET | `/api/v1/transactions` | Protected | Histori terfilter dan berpaginasi |
-| POST | `/api/v1/transactions` | Protected | Membuat income/expense |
-| GET | `/api/v1/transactions/{id}` | Protected | Detail transaksi milik user |
-| POST | `/api/v1/transactions/{id}/reverse` | Protected | Reversal transaksi dan koreksi |
-| POST | `/api/v1/transactions/transfer` | Protected | Transfer antar-wallet atomik |
-| GET | `/api/v1/categories` | Protected | Daftar kategori |
-| POST | `/api/v1/categories` | Protected | Membuat kategori |
-| PATCH | `/api/v1/categories/{id}` | Protected | Mengubah metadata kategori |
-| POST | `/api/v1/categories/{id}/archive` | Protected | Mengarsipkan kategori |
-| GET | `/api/v1/dashboard/summary` | Protected | Ringkasan keuangan sesuai periode |
-| GET | `/api/v1/reports/category-breakdown` | Protected | Laporan kategori untuk suatu periode |
-
-Endpoint dapat berkembang, tetapi semua perubahan harus masuk dokumentasi kontrak API dan automated tests.
-
-### 7.2 API conventions
-
-- Gunakan JSON dengan nama field konsisten (misalnya `snake_case` untuk API).
-- `amount` dan `admin_fee` dikirim sebagai integer rupiah, bukan floating-point.
-- Gunakan status HTTP yang sesuai: `200`, `201`, `204`, `400`, `401`, `403` atau `404`, `409`, `422`, `429`, dan `500`.
-- Error response konsisten, misalnya `code`, `message`, dan `request_id`; jangan mengirim stack trace, query SQL, token, atau detail internal ke client.
-- Pagination menggunakan `limit` dengan cursor atau pola lain yang terdokumentasi. Tetapkan limit maksimum server.
-- Semua filter dan sort memiliki allowlist; jangan memasukkan nama kolom dari input client langsung ke SQL.
-- Semua resource query wajib memasukkan ownership condition pada level database query/service.
-
-## 8. Keamanan, Privasi, dan Multi-User
-
-### 8.1 Data isolation
-
-- Identitas owner berasal dari token/session yang telah tervalidasi.
-- Jangan percaya `user_id` dari body, query parameter, atau client state.
-- Query untuk wallet, transactions, ledger, kategori, ekspor, dan dashboard harus scoped ke user aktif.
-- Setiap endpoint detail/mutasi harus menjalankan authorization check, bukan sekadar memvalidasi bahwa ID ada.
-- Tulis integration tests untuk IDOR/BOLA (user A mencoba mengakses ID milik user B).
-
-### 8.2 Proteksi aplikasi dan API
-
-- HTTPS wajib di produksi.
-- Rate limit login, password reset, register, export, dan endpoint mahal.
-- CORS dibatasi jika ada target web; CORS bukan mekanisme authorization.
-- Validasi input di server dan database; gunakan parameterized queries melalui GORM.
-- Tetapkan request body limit, timeout, graceful shutdown, serta batas pagination.
-- Simpan secret di secret manager atau environment deployment, bukan dalam source control atau build artifacts.
-- Update dependencies, jalankan vulnerability/dependency scanning, dan lakukan review saat menambah SDK pihak ketiga.
-- Log keamanan tidak boleh berisi password, JWT, refresh token, atau data transaksi lengkap yang tidak diperlukan.
-- Gunakan least privilege pada role database, migration credentials, dan akses operasional.
-
-### 8.3 Privasi dan pengelolaan data
-
-- Kumpulkan data minimum yang diperlukan: nama tampilan, email, hash password, data wallet, dan histori transaksi yang pengguna masukkan.
-- Sediakan privacy policy, ketentuan penggunaan, kanal bantuan, kebijakan retensi, dan alur account deletion.
-- Rancang proses ekspor dan penghapusan data sebagai fitur produk, bukan pekerjaan manual yang tidak terdokumentasi.
-- Pastikan data yang dikumpulkan oleh backend dan SDK pihak ketiga diungkapkan secara akurat dalam store forms.
-- Lakukan penilaian kewajiban hukum yang relevan sebelum layanan komersial diluncurkan di Indonesia, termasuk pelindungan data pribadi dan kemungkinan kewajiban pendaftaran PSE. Penentuan kewajiban spesifik harus dikonfirmasi berdasarkan model bisnis, lokasi pengoperasian, dan ketentuan terbaru; PRD ini bukan nasihat hukum.
-
-### 8.4 Batasan regulasi produk
-
-Pada MVP, produk merupakan alat pencatatan keuangan pribadi. Aplikasi tidak melakukan eksekusi transfer dana, tidak menyimpan uang pengguna, dan tidak menarik data bank secara otomatis. Jika nanti scope berubah menjadi layanan pembayaran, agregasi rekening, pemberian kredit, atau layanan keuangan lain, arsitektur, lisensi, kebijakan risiko, dan review regulasi harus dinilai ulang sebelum implementasi.
-
-## 9. UI/UX dan Identitas Visual Bertema Kucing
-
-### 9.1 Prinsip desain
-
-- **Friendly, not childish:** visual hangat dan approachable, tetapi angka, histori, dan kontrol finansial tetap profesional.
-- **Clarity first:** saldo, nominal, tanggal, dan aksi utama mempunyai hierarki visual yang jelas.
-- **Trust and calm:** hindari animasi berlebihan, pop-up yang mengganggu, atau karakter yang menutupi informasi finansial.
-- **Privacy by design:** saldo dapat disamarkan; informasi sensitif tidak ditampilkan pada notifikasi lock screen tanpa izin.
-- **Accessible:** kontras warna yang memadai, ukuran teks dapat dibaca, target sentuh cukup besar, label ikon jelas, dan warna bukan satu-satunya pembeda status.
-- **Reduced motion:** sediakan pengalaman yang tidak bergantung pada animasi dan hormati preferensi reduced motion pada sistem bila tersedia.
-
-### 9.2 Arah visual
-
-Arah awal yang disarankan adalah palet netral hangat dengan satu warna utama dan aksen warna kucing (misalnya cream, charcoal, dan orange/coral), kemudian diuji untuk kontras light/dark mode. Warna final belum diputuskan dan harus didokumentasikan sebagai design tokens.
-
-Komponen inti: dashboard saldo; wallet cards; tombol tambah transaksi; form income/expense/transfer; kategori; filter histori; ringkasan/grafik; pengaturan; privacy/account deletion. Pada mobile, navigasi utama dapat menggunakan 4-5 tujuan yang jelas. Pada macOS, manfaatkan lebar layar dengan sidebar dan area konten.
-
-### 9.3 Strategi mascot dan animasi
-
-Membuat karakter dan animasi sendiri **bukan syarat teknis** untuk merilis aplikasi. Strategi bertahap:
-
-1. **MVP:** gunakan satu ilustrasi kucing statis (SVG/PNG) atau aset siap pakai yang lisensi komersial dan hak modifikasinya telah diverifikasi. Gunakan di onboarding, empty state, dan pesan sukses seperlunya.
-2. **Konsistensi:** tentukan bentuk, warna, ekspresi, dan aturan penggunaan agar kucing tampil konsisten antar-halaman. Jangan gunakan aset yang lisensinya tidak jelas.
-3. **Micro-animation opsional:** gunakan Lottie atau Rive yang berlisensi sesuai, atau animasi kecil yang dibuat oleh designer. Prioritaskan animasi sukses, onboarding, dan empty state, bukan seluruh UI.
-4. **Branding jangka panjang:** bila aplikasi mendapatkan pengguna dan identitas merek unik diperlukan, buat mascot original atau pekerjakan ilustrator/motion designer. Simpan sumber kerja, hak cipta/lisensi, versi, dan varian aset.
-5. **Performance:** animasi harus ringan, tidak menambah waktu buka secara nyata, memiliki static fallback, dan dapat dinonaktifkan atau dikurangi.
-
-Aset boleh dibuat sendiri, dipesan dari desainer, atau dipilih dari library berlisensi. Untuk penggunaan komersial, simpan bukti lisensi dan cek ketentuan penggunaan, redistribusi, modifikasi, serta atribusi sebelum rilis.
-
-### 9.4 UX state wajib
-
-Untuk setiap fitur inti, desain state sukses, loading, empty, error, validasi, retry, dan offline/network failure. Jika request transfer timeout setelah mungkin diproses, UI harus mengecek status/idempotency yang sama alih-alih membuat transfer baru tanpa kontrol.
-
-## 10. Non-Functional Requirements
-
-| Area | Requirement |
-|---|---|
-| Performance | Target awal p95 API baca <= 250 ms dan tulis <= 500 ms pada workload uji yang terdokumentasi, tidak termasuk latency jaringan client |
-| Integrity | Tidak boleh ada saldo parsial atau ledger parsial pada kegagalan transaction database |
-| Concurrency | Transfer bersamaan tidak boleh menghasilkan saldo negatif, debit/credit hilang, atau pemrosesan key duplikat |
-| Availability | Target awal MVP dapat ditetapkan setelah memilih host; semua dependency harus memiliki health/readiness check |
-| Security | OWASP API Security risks dan risiko mobile umum dipertimbangkan dalam threat model dan test plan |
-| Maintainability | Konfigurasi development, test, staging, dan production terpisah; code structure jelas dan migration versioned |
-| Backup | Backup database otomatis, retensi ditentukan, dan restore drill dijalankan sebelum rilis serta berkala setelahnya |
-| Observability | Structured logs, request/correlation ID, metrik error/latency, alert transaksi gagal dan mismatch reconciliation |
-| Compatibility | Uji pada Android nyata/emulator, iPhone/simulator, dan macOS desktop jika platform ini termasuk rilis |
-| Accessibility | Contrast, semantics/screen reader labels, scalable text, keyboard support pada desktop, dan reduced-motion fallback |
-| Localization | MVP berbahasa Indonesia dan IDR; format tanggal/angka konsisten. Dukungan bahasa lain ditunda |
-| Reliability | Timeout, retries terbatas, graceful shutdown, pool database, dan handling database contention ditetapkan |
-
-## 11. Strategi Pengujian dan Acceptance Criteria
-
-### 11.1 Unit tests
-
-- Validasi nominal, tipe transaksi, wallet asal/tujuan, admin fee, kategori, dan owner.
-- Perhitungan perubahan saldo untuk income, expense, transfer, opening balance, dan reversal.
-- Rumus ringkasan income, expense, transfer principal, dan admin fee.
-- Validasi expiry/rotation/revocation token dan error handling.
-
-### 11.2 Integration tests PostgreSQL
-
-Gunakan PostgreSQL untuk integration tests finansial; jangan mengandalkan SQLite untuk membuktikan perilaku row locking/transaction yang dipakai pada production PostgreSQL.
-
-- Registrasi membuat user, default wallet, dan kategori secara atomik.
-- Transfer sukses mengubah saldo dan membuat ledger entries yang sesuai.
-- Saldo kurang, wallet sama, wallet lintas user, wallet arsip, admin fee negatif, dan amount nol ditolak.
-- Simulasi error di tengah transaksi memastikan rollback penuh.
-- Request dengan idempotency key sama tidak menggandakan mutasi; payload berbeda menggunakan key sama menghasilkan conflict.
-- Concurrent transfer dengan banyak goroutine/client menghasilkan saldo dan ledger yang sesuai expected total.
-- Reconciliation menemukan saldo yang sengaja dibuat mismatch pada fixture pengujian.
-- Semua endpoint terlindungi terhadap akses silang user.
-
-### 11.3 Frontend tests
-
-- Widget tests untuk form, validasi, saldo tersembunyi, filter, state loading/error/empty, dan format IDR.
-- Integration tests untuk register/login, add wallet, income/expense, transfer, dashboard, ekspor, logout, dan account deletion request.
-- Uji ukuran layar mobile, orientasi/resizing, keyboard desktop, tema terang/gelap, dan aksesibilitas dasar.
-
-### 11.4 Acceptance criteria transfer
-
-Transfer dapat dianggap selesai jika:
-
-1. Source dan destination berbeda, dimiliki user yang sama, dan aktif.
-2. Debit source tepat `amount + admin_fee`; credit destination tepat `amount`.
-3. Satu transaksi bisnis dan ledger entries terkait berhasil dibuat.
-4. Kedua `wallets.balance` berubah tepat sesuai nominal.
-5. Kegagalan di langkah mana pun tidak menghasilkan perubahan persisten parsial.
-6. Request ulang dengan idempotency key sama tidak menggandakan transfer.
-7. Histori dan dashboard melaporkan biaya admin satu kali dan tidak mengklasifikasikan transfer pokok sebagai income/expense.
-
-### 11.5 Operational tests
-
-- Restore database dari backup ke environment terpisah.
-- Rotasi secret dan pencabutan sesi dapat dilakukan.
-- Error/latency monitoring aktif di staging.
-- Tidak ada credential/test user sensitif dalam bundle produksi atau repository.
-- Privacy policy, export/deletion workflows, dan store declarations cocok dengan implementasi nyata.
-
-## 12. Roadmap Implementasi
-
-### Phase 0 — Product decisions and design foundation
-
-- Tetapkan nama/branding awal, mata uang IDR, aturan opening balance, correction/reversal, data retention, dan batasan produk.
-- Buat user flow, wireframe, design tokens, serta keputusan asset mascot.
-- Definisikan API contract awal dan acceptance criteria.
-
-### Phase 1 — Backend foundation (sebagian telah dimulai)
-
-- Monorepo, konfigurasi environment, database connection, migration, model, dan health endpoints.
-- Audit model GORM agar sesuai schema final dan constraints.
-- Buat CI dasar untuk linting dan automated tests.
-
-### Phase 2 — Authentication and account lifecycle
-
-- Register/login, password hashing, JWT access + refresh sessions, refresh rotation, logout, rate limiting.
-- Email verification/password reset.
-- Default wallet/categories dibuat dalam transaksi yang sama dengan registration.
-- User ownership middleware dan authorization tests.
-
-### Phase 3 — Wallet, transactions, and ledger engine
-
-- Wallet CRUD/archive dan opening balance transaction.
-- Income/expense, immutable ledger, saldo projection, transfer ACID, row locks, idempotency.
-- Reversal/correction workflow dan reconciliation command.
-- Integration tests PostgreSQL dan concurrent transfer tests.
-
-### Phase 4 — Read API and reporting
-
-- Transaction history, pagination/filtering, dashboard summary, category breakdown, dan export CSV.
-- Query/index profiling dan test data volume yang realistis.
-
-### Phase 5 — Flutter MVP
-
-- Design system dan mascot statis.
-- Auth, dashboard, wallet list/detail, income/expense forms, transfer, history, category management, settings.
-- Secure token storage, API error mapping, responsive mobile UI dan macOS layout sesuai target rilis.
-
-### Phase 6 — Beta, security, and operational readiness
-
-- End-to-end testing, accessibility checks, review dependency/SKD, backup/restore test, privacy review, security review.
-- Deploy staging, pilot pengguna terbatas, perbaikan usability dan crash/error findings.
-
-### Phase 7 — Commercial launch
-
-- Production hosting, custom domain/API HTTPS, privacy policy, terms, support/contact page, account deletion web route.
-- Google Play listing, Data safety form, app content declarations, test tracks, dan review.
-- Apple App Store Connect listing, App Privacy disclosures, privacy policy URL, signing/provisioning, test via TestFlight, dan review.
-- Siapkan monitoring, support workflow, response plan untuk insiden, changelog, serta prosedur restore.
-
-## 13. Kesiapan Komersial dan Distribusi Store
-
-Sebelum mengirim aplikasi ke store, checklist berikut harus selesai. Kebijakan store dapat berubah; lakukan verifikasi ulang di dokumentasi resmi tepat sebelum submit.
-
-- [ ] Nama produk, ikon app, screenshot, deskripsi, kategori, support contact, dan website siap.
-- [ ] Privacy policy publik tersedia dan dapat dibuka dari aplikasi.
-- [ ] Account deletion dapat dimulai dari aplikasi dan tersedia juga melalui URL web yang relevan.
-- [ ] Data Safety Google Play dan App Privacy Apple mencerminkan data yang benar-benar dikumpulkan oleh app/backend/SDK.
-- [ ] Email/password recovery serta dukungan pengguna diuji.
-- [ ] Tidak ada data test, credential, debug endpoint, atau secret di build produksi.
-- [ ] SSL/TLS, backup, monitoring, error reporting, dan prosedur incident response aktif.
-- [ ] Database restore test berhasil dan target RPO/RTO awal terdokumentasi.
-- [ ] Batasan transfer internal dijelaskan; tidak ada klaim bahwa aplikasi memindahkan uang sungguhan.
-- [ ] Lisensi seluruh font, ikon, ilustrasi kucing, sound effect, dan animasi mengizinkan penggunaan komersial.
-- [ ] Ketentuan hukum/privacy Indonesia ditinjau sesuai model bisnis aktual, termasuk penilaian kebutuhan pendaftaran PSE dan kepatuhan pelindungan data pribadi.
-- [ ] Jika ada monetisasi berlangganan/digital goods, aturan pembayaran store yang berlaku diperiksa kembali sebelum fitur diimplementasikan.
-
-### 13.1 Model bisnis
-
-Model monetisasi belum diputuskan. MVP dapat diluncurkan sebagai aplikasi gratis untuk menguji retensi dan kebutuhan pengguna. Pilihan berikutnya dapat berupa freemium, langganan, atau fitur premium, tetapi pricing, billing, subscription lifecycle, refund/cancel flow, dan store payment compliance harus ditambahkan sebagai scope terpisah jika dipilih.
-
-### 13.2 Privasi dan kepatuhan di Indonesia
-
-Sebelum peluncuran komersial, lakukan peninjauan hukum atas Undang-Undang Pelindungan Data Pribadi dan kemungkinan kewajiban pendaftaran PSE Lingkup Privat berdasarkan layanan, model operasi, serta data yang diproses. Portal PSE Komdigi menyediakan kriteria dan panduan pendaftaran; PRD ini tidak menyimpulkan status hukum akhir dari produk.
-
-## 14. Risiko Utama dan Mitigasi
-
-| Risiko | Mitigasi |
-|---|---|
-| `wallets.balance` berbeda dari ledger | Single write path, ACID transactions, constraints, reconciliation job, concurrency tests |
-| Transfer dibukukan dua kali | Idempotency key, unique constraint, client retry policy yang aman |
-| Akses data user lain | Owner-scoped queries, authorization tests, IDOR/BOLA testing, least privilege |
-| Histori finansial berubah tanpa jejak | Ledger append-only, reversal/replacement, audit trail |
-| Akun tidak dapat dihapus sesuai kebijakan store | Implement account deletion in-app + web route sebelum submit |
-| Aset mascot melanggar lisensi | Gunakan aset original atau aset dengan lisensi komersial yang terdokumentasi |
-| Scope membesar sebelum MVP stabil | Kunci non-goals dan pindahkan budgeting, recurring transactions, multi-currency, serta bank sync ke roadmap berikutnya |
-| Kehilangan data produksi | Automated backup, restore drill, alerting, dan target recovery |
-| Biaya hosting meningkat tanpa kebutuhan | Mulai dengan arsitektur modular monolith dan managed PostgreSQL; ukur sebelum menambah cache/service |
-
-## 15. Keputusan Produk yang Masih Perlu Dikunci
-
-Keputusan di bawah tidak menghalangi penyusunan PRD, tetapi perlu ditetapkan sebelum fase terkait dikerjakan.
-
-1. Nama produk, logo, dan karakter kucing final.
-2. Apakah verifikasi email diwajibkan sebelum transaksi pertama atau cukup untuk pemulihan akun.
-3. Target rilis pertama: Android + iOS bersama-sama atau Android lebih dahulu; macOS desktop sebagai rilis paralel atau fase setelah mobile.
-4. Kebijakan transaksi yang salah: reversal + transaksi pengganti sebagai default yang direkomendasikan.
-5. Batas retensi backup dan target pemulihan produksi (RPO/RTO).
-6. Model bisnis setelah MVP; subscription tidak termasuk scope awal.
-7. Pemilihan penyedia hosting/API/database berdasarkan biaya, lokasi data, aksesibilitas, backup, dan persyaratan hukum.
-
-## 16. Referensi Kebijakan Eksternal
-
-Referensi berikut adalah sumber resmi untuk checklist distribusi dan operasional. Persyaratan dapat berubah; periksa kembali sebelum rilis.
-
-1. Google Play Console Help — Account deletion requirements: https://support.google.com/googleplay/android-developer/answer/13327111
-2. Google Play Console Help — Data safety form: https://support.google.com/googleplay/android-developer/answer/10787469
-3. Apple Developer — Offering account deletion in your app: https://developer.apple.com/support/offering-account-deletion-in-your-app/
-4. Apple App Store Connect — App privacy: https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy
-5. Komdigi — Kriteria pendaftaran PSE Lingkup Privat: https://pse.komdigi.go.id/panduan/kriteria-pendaftaran-pse-lingkup-privat
-6. Komdigi — Informasi pendaftaran PSE Lingkup Privat: https://pse.komdigi.go.id/tentang-kami
-
----
-
-**Prinsip penutup:** bangun MVP yang sempit tetapi benar: multi-user isolation, ledger append-only, saldo terkini yang diperbarui secara atomik, transfer idempoten, histori yang dapat ditelusuri, serta proses privasi yang layak produksi. Fitur dan animasi tambahan tidak boleh mengorbankan prinsip tersebut.
+# PRD · KucingKeuangan
+
+| Atribut | Keputusan |
+| --- | --- |
+| Versi dokumen | 2.0 · 24 November 2026 |
+| Status | Acuan implementasi MVP pribadi |
+| Nama kerja | KucingKeuangan. Nama proyek di Stitch adalah Purrfect Ledger Finance App |
+| Perangkat rilis pertama | MacBook Apple Silicon dan Samsung Galaxy S20 FE milik pengguna |
+| Bahasa, mata uang, zona waktu | Bahasa Indonesia, IDR, `Asia/Jakarta` |
+| Referensi UI | [Purrfect Ledger Finance App di Stitch](https://stitch.google.com/projects/12367758533251178061) |
+
+## 1. Tujuan produk
+
+Gabriel dapat mencatat pengeluaran dari Samsung saat beraktivitas, lalu membuka Mac dan melihat transaksi, saldo, dan laporan terbaru dengan akun yang sama. Aplikasi membantu menjawab tiga pertanyaan harian: berapa saldo tiap dompet, uang dipakai untuk apa, dan berapa yang berpindah antar-dompet atau habis untuk biaya admin.
+
+Pengguna mencatat transaksi secara manual. Dompet merepresentasikan uang tunai, rekening bank, e-wallet, atau saldo lain yang ingin dipantau. Fitur transfer mencatat perpindahan uang yang sudah dilakukan melalui bank, e-wallet, atau tunai.
+
+| Target keberhasilan | Cara verifikasi |
+| --- | --- |
+| Pencatatan praktis | Setelah setup awal, catat satu pengeluaran rutin dari Beranda di S20 FE dalam ≤20 detik pada uji manual |
+| Data sinkron dua arah | Perubahan dari Mac muncul di S20 FE dan sebaliknya dalam ≤20 detik saat layar terkait terbuka, kedua perangkat online, dan API sehat |
+| Saldo bisa dipercaya | Saldo tiap dompet sama dengan jumlah mutasi ledger. Retry dan transaksi bersamaan menghasilkan satu pembukuan per operasi berhasil |
+| Rilis bisa dipakai harian | Build rilis terpasang pada kedua perangkat, bisa masuk dengan akun yang sama di jaringan berbeda, dan bisa diperbarui tanpa kehilangan data |
+
+## 2. Ruang lingkup rilis
+
+| Prioritas | Cakupan |
+| --- | --- |
+| P0 · Rilis pribadi | Daftar terbatas, masuk, sesi per perangkat, kelola dompet dan kategori, catat pemasukan/pengeluaran/transfer, riwayat dan koreksi, dashboard, laporan kategori, sinkronisasi online dua arah, ekspor CSV, backup server |
+| P1 · Setelah rilis stabil | Pencatatan offline dan antrean sinkronisasi, transaksi rutin, anggaran, lampiran struk, impor CSV, pengingat, biometrik, dark mode, dan pemulihan mandiri lewat email yang bisa diakses |
+| Fase terpisah | iOS/Web, publikasi ke store, bank sync, pembayaran, multi-mata uang, pencatatan utang/kartu kredit sebagai liabilitas, akun bersama, dan monetisasi |
+
+Beberapa contoh pencatatan sehari-hari:
+
+| Kejadian | Cara mencatat | Dampak |
+| --- | --- | --- |
+| Gaji Rp5.000.000 masuk ke BCA | Pemasukan, BCA, Gaji | BCA dan pemasukan periode bertambah Rp5.000.000 |
+| Makan Rp35.000 dengan tunai | Pengeluaran, Tunai, Makanan | Tunai berkurang Rp35.000 |
+| Top-up GoPay Rp250.000 dari BCA dengan admin Rp2.500 | Transfer, BCA → GoPay | BCA −Rp252.500, GoPay +Rp250.000, pengeluaran admin Rp2.500 |
+| Tarik tunai dari ATM | Transfer, rekening → Tunai | Saldo berpindah antar-dompet. Biaya ATM, jika ada, masuk biaya admin |
+| Bayar seseorang melalui transfer bank | Pengeluaran dari rekening yang dipakai, dengan kategori sesuai tujuan | Saldo dompet sendiri berkurang |
+| Terima penggantian uang atau refund | Pemasukan dengan kategori Penggantian atau Refund | Laporan mencatat kas masuk pada tanggal dana diterima |
+| Masukkan saldo yang sudah ada saat mulai menggunakan aplikasi | Buat dompet dengan saldo awal | Saldo dompet bertambah, angka pemasukan periode tetap sama |
+
+## 3. Kebutuhan fungsional
+
+| ID | Fitur P0 | Perilaku |
+| --- | --- | --- |
+| AUTH-01 | Daftar akun pribadi | Pengguna mengisi nama tampilan, email alias buatan sendiri, kata sandi, dan kode undangan. Backend memakai email alias sebagai identitas login dan membuat akun, kategori bawaan, serta dompet Tunai bersaldo nol dalam satu transaksi. |
+| AUTH-02 | Masuk dan keluar | Masuk dengan email alias dan kata sandi di kedua perangkat. Aplikasi membuka data setelah sesi tervalidasi. Keluar menghentikan dan membersihkan sesi perangkat tersebut. |
+| WAL-01 | Kelola dompet | Buat, lihat, ubah nama/tipe, dan pilih dompet utama. Tipe termasuk Tunai, Bank, E-wallet, Investasi, dan Lainnya. Saldo awal opsional dicatat sebagai mutasi saldo awal. |
+| WAL-02 | Arsip, pulihkan, hapus dompet | Dompet aktif non-utama bersaldo nol bisa diarsipkan. Dompet arsip tetap muncul di histori dan dapat diaktifkan kembali. Hapus permanen tersedia untuk dompet non-utama dengan saldo nol dan tanpa histori, setelah konfirmasi. |
+| CAT-01 | Kelola kategori | Pengguna dapat membuat, mengganti nama, atau mengarsipkan kategori pemasukan/pengeluaran. Kategori arsip tetap terbaca di histori. Biaya Admin dikelola sistem. |
+| TX-01 | Catat pemasukan dan pengeluaran | Isi nominal, dompet, kategori sesuai jenis, tanggal/waktu yang default ke saat ini, dan catatan opsional. Tanggal lampau dapat dipilih. Dompet utama terpilih saat form dibuka dan dapat diganti. |
+| TX-02 | Catat transfer | Pilih dua dompet aktif yang berbeda, nominal yang diterima tujuan, biaya admin opsional, tanggal/waktu, dan catatan opsional. Pratinjau menampilkan total debit, kredit tujuan, dan perkiraan saldo sesudah transfer. |
+| TX-03 | Lihat riwayat | Urutkan terbaru, paginasi dengan urutan stabil, kelompokkan per tanggal WIB, dan sediakan filter periode, tipe, dompet, serta kategori. Detail memuat status, rincian transfer dan biaya, serta hubungan pembatalan bila ada. |
+| TX-04 | Koreksi transaksi | Pilih **Batalkan pencatatan**, konfirmasi dampak saldo, lalu sistem membuat mutasi pembalik. Tawarkan **Catat ulang** dengan isian lama sebagai draf. Pembatalan dan transaksi pengganti masing-masing mendapat konfirmasi. |
+| DASH-01 | Lihat Beranda | Tampilkan total saldo dompet aktif saat ini, saldo per dompet, pemasukan, pengeluaran, biaya admin yang sudah termasuk pengeluaran, arus kas bersih periode ini, dan transaksi terbaru. Pengguna dapat menyamarkan nominal saldo di perangkatnya. |
+| REP-01 | Lihat laporan pengeluaran | Preset Hari ini, Minggu ini, dan Bulan ini. Tampilkan total, grafik donat per kategori, serta daftar nominal dan persentase. Filter dompet berlaku untuk pengeluaran dari dompet itu, termasuk biaya transfer yang dibebankan ke dompet asal. |
+| SYNC-01 | Sinkronkan dua perangkat | Setelah penyimpanan dikonfirmasi server, tampilan diperbarui pada perangkat asal. Perangkat lain memuat data terbaru saat aplikasi aktif kembali, melalui refresh manual, atau melalui refresh berkala. |
+| DATA-01 | Ekspor CSV | Unduh histori akun untuk rentang tanggal yang dipilih. Sertakan tipe, tanggal WIB, nominal rupiah, dompet terkait, kategori, biaya admin, status, dan relasi pembatalan. Berkas CSV dapat dibuka di Excel dan merupakan ekspor histori. |
+
+### Perilaku akun smurf
+
+- Pengguna memilih sendiri email alias dengan format email yang valid dan bisa memakai alamat sekunder. Akun aplikasi berdiri sendiri, dengan login memakai email alias dan kata sandi. Daftar menyimpan nama tampilan yang boleh berupa nama panggilan.
+- Untuk instalasi pribadi, pemilik mengatur email alias yang diizinkan dan kode undangan pada server. Pendaftaran dibuka saat setup, lalu ditutup lewat konfigurasi setelah akun dibuat. Kode undangan tidak tertanam di build. Mac dan S20 FE masing-masing login ke akun yang sudah dibuat.
+- Verifikasi email dan kirim tautan reset berada di fase lanjutan. Simpan kredensial di password manager. Jika kata sandi hilang, prosedur pemulihan pemilik dijalankan dengan akses operator melalui perintah yang menerima kata sandi baru secara interaktif, mengganti hash, dan mencabut semua sesi akun.
+- Sesi kedua perangkat independen. Gunakan access token berumur pendek dengan ID sesi yang dapat diperiksa server, dan refresh token yang dirotasi serta disimpan di secure storage perangkat dan sebagai hash di server. Refresh paralel pada klien digabung menjadi satu request. Logout mencabut sesi perangkat yang meminta, sementara perangkat lain tetap bisa sinkron.
+
+### Aturan nominal, saldo, dan laporan
+
+1. Simpan nominal sebagai integer rupiah (`int64`/PostgreSQL `BIGINT`). Pemasukan, pengeluaran, dan pokok transfer harus positif. Biaya admin bisa nol. Backend menegakkan IDR dan memeriksa batas input serta overflow sebelum menghitung debit, kredit, atau saldo.
+2. Pemasukan menambah dompet tujuan. Pengeluaran mengurangi dompet asal. Transfer Rp250.000 dengan biaya Rp2.500 membuat dua mutasi, yaitu `−252500` pada dompet asal dan `+250000` pada dompet tujuan. Pengeluaran, transfer, dan pembatalan yang akan menurunkan saldo di bawah nol ditolak tanpa perubahan parsial.
+3. `ledger_entries` menyimpan mutasi yang sudah dibukukan. `wallets.balance` menyimpan hasil penjumlahan terkini untuk pembacaan cepat. Backend menyimpan transaksi, entri ledger, dan saldo dalam satu transaksi database. Dompet untuk operasi yang sama dikunci dalam urutan ID yang konsisten. [PostgreSQL · Explicit Locking](https://www.postgresql.org/docs/current/explicit-locking.html)
+4. Pembatalan membuat entri kebalikan dari mutasi asal, termasuk mengembalikan biaya admin pada pembatalan transfer. Transaksi asal tetap ditampilkan dengan label **Dibatalkan** dan menjadi rujukan transaksi pembalik. Setiap transaksi asal dapat dibatalkan sekali. Aktifkan kembali dompet arsip yang terkait sebelum pembatalan. Koreksi saldo awal menggunakan pembatalan mutasi asal dan pembukuan saldo awal pengganti pada dompet yang sama, dengan validasi saldo akhir dan commit atomik. Saldo awal pengganti tetap dikecualikan dari pemasukan periode.
+5. **Saldo total** adalah total saldo aktif saat ini. **Pemasukan periode** adalah jumlah transaksi pemasukan berstatus aktif. **Pengeluaran periode** adalah jumlah pengeluaran aktif ditambah biaya transfer aktif sekali. **Arus kas bersih** adalah pemasukan dikurangi pengeluaran. Pokok transfer, saldo awal, dan transaksi pembalik dikecualikan dari agregat. Transaksi yang dibatalkan berhenti berkontribusi pada periode asal, meski pembatalannya tercatat pada hari lain.
+6. Gunakan hari, minggu kalender yang dimulai Senin, dan bulan kalender dengan batas tengah malam WIB. Gunakan batas periode `[awal, akhir)` untuk dashboard, histori, laporan, dan ekspor. Simpan timestamp sebagai `timestamptz`, kirim sebagai RFC 3339, dan tampilkan dalam WIB. Filter tanggal berpatokan pada waktu transaksi yang sudah terjadi, sedangkan tanggal entri pembatalan merupakan waktu operasi pembatalan.
+
+## 4. UI/UX berbasis Stitch
+
+Kanvas Stitch yang ditinjau memuat **Beranda, Dompet, Pengeluaran, Pemasukan, Transfer, Riwayat, Laporan, Login, Notif, Profil dan Pengaturan, dan Informasi Akun**. Alur Daftar, status sinkronisasi, dan tata letak macOS perlu dirancang di Flutter dengan komponen visual yang sama. [Kanvas Purrfect Ledger Finance App](https://stitch.google.com/projects/12367758533251178061)
+
+| Area | Adaptasi untuk implementasi |
+| --- | --- |
+| Identitas visual | Dasar netral, aksen terracotta, hijau lembut untuk pemasukan, ikon kaki kucing untuk Catat. Gunakan ulang ilustrasi kucing statis dari Stitch jika aset dapat diekspor dan hak pemakaiannya jelas. Gunakan satu ilustrasi pada login atau empty state. |
+| Android | Navigasi bawah **Beranda · Dompet · Catat 🐾 · Riwayat · Laporan**. Catat membuka pilihan Pengeluaran, Pemasukan, atau Transfer. Perhatikan safe area, tombol simpan saat keyboard terbuka, dan label yang nyaman dibaca. |
+| macOS | Sidebar Beranda, Dompet, Riwayat, Laporan dengan aksi **Catat** yang mudah dijangkau. Gunakan form dialog atau panel samping, detail di panel sebelah daftar bila ruang cukup, dan dukung fokus keyboard, Tab, Esc, dan ⌘N. |
+| Beranda dan Dompet | Gunakan urutan informasi dari Stitch, saldo besar dan mudah dipindai, ringkasan dompet, serta akses cepat ke transaksi. Saldo dan status selalu dapat dibaca tanpa mengandalkan warna. |
+| Form dan Transfer | Jadikan nominal, dompet, kategori, dan simpan sebagai alur utama. Terapkan pratinjau debit/kredit Stitch pada transfer. Kode transaksi dan detail ledger tersedia pada detail bila berguna. |
+| Laporan dan Riwayat | Grafik donat ditemani daftar kategori. Status menggunakan label Indonesia seperti **Tercatat** dan **Dibatalkan**. Filter ada di atas daftar; transaksi transfer tampil satu baris dengan kedua dompet. |
+| Login dan Profil | Pertahankan persona kucing, hierarki form login, profil, serta pengaturan ekspor dan status koneksi. Untuk MVP, tampilkan hanya kontrol yang berfungsi. |
+| Status layar | Siapkan loading, kosong, gagal mengambil data, gagal validasi, berhasil tersimpan, dan hasil simpan belum terkonfirmasi. Tampilkan waktu sinkronisasi terakhir bila refresh gagal. |
+
+## 5. Sinkronisasi dan keandalan
+
+**Satu sumber data.** Flutter Android dan macOS memakai URL HTTPS yang sama. API Go membaca dan menulis PostgreSQL. Backend untuk pemakaian harian berjalan di cloud agar S20 FE tetap bisa digunakan saat Mac mati atau ketika perangkat memakai jaringan berbeda.
+
+| Kondisi | Perilaku MVP |
+| --- | --- |
+| Aplikasi masuk, dibuka kembali, atau berganti ke layar yang membutuhkan data | Validasi sesi lalu ambil data terbaru. Setelah resume atau koneksi pulih, refresh layar aktif. |
+| Aplikasi terbuka pada layar utama | Refresh berkala setiap 15 detik pada layar yang aktif dan relevan. Jeda ketika aplikasi di latar belakang. Gabungkan request yang tumpang tindih dan abaikan respons lama setelah pergantian akun atau filter. |
+| Penyimpanan dikonfirmasi | Tampilkan berhasil setelah respons commit diterima. Segarkan saldo, ringkasan, histori, dan laporan yang terpengaruh. |
+| Koneksi putus sebelum kirim | Pertahankan isian pada form selama sesi berjalan, beri status offline, dan aktifkan ulang Simpan setelah koneksi kembali. Saldo terakhir yang masih di memori diberi penanda data lama. |
+| Koneksi putus setelah kirim atau respons timeout | Tampilkan **Simpanan belum terkonfirmasi**. Pertahankan key dan payload dari percobaan pertama, termasuk timestamp yang sudah dibekukan. Ulangi dengan key dan payload yang sama sampai menerima hasil definitif. Simpan percobaan aktif secara aman dan scoped per akun agar dapat dilanjutkan setelah restart. |
+| Dua perangkat menulis bersamaan | Server menentukan saldo final dan memvalidasi setiap transaksi secara atomik. Jika saldo berubah, muat ulang dan tampilkan error yang sesuai. Untuk transaksi yang sama, server mengembalikan hasil awal saat menerima ulang key dan payload yang sama. |
+
+- Buat satu UUID `Idempotency-Key` per operasi mutasi finansial client, termasuk buat dompet dengan saldo awal dan pembatalan. Key dilingkupkan pada akun. Bedakan operasi dan payload, dan kembalikan konflik saat key didaur ulang untuk request lain. Uji retry yang datang bersamaan, termasuk race pada unique constraint setelah transaksi pertama commit.
+- MVP memakai polling, refresh manual, dan refresh saat resume. Sinkronisasi otomatis berlaku saat aplikasi sedang digunakan. Pencatatan sepenuhnya offline dan pengiriman latar belakang membutuhkan desain antrean terpisah.
+- Bersihkan tampilan dan draf lokal saat logout. Bila suatu percobaan sudah dikirim tetapi hasilnya belum diketahui, jelaskan bahwa pengguna perlu memeriksa riwayat setelah login kembali. Saat refresh token tidak sah, arahkan kembali ke login.
+
+## 6. Arsitektur dan kesiapan repo
+
+| Lapisan | Keputusan implementasi |
+| --- | --- |
+| Flutter | Satu codebase di `frontend/`, shell adaptif, widget Material, Riverpod untuk state, Dio untuk REST, dan secure storage berbasis platform. Susun per fitur `auth`, `wallets`, `transactions`, `reports`, dan `settings`. |
+| Go | Pertahankan `backend/` dengan Gin, GORM, handler, dan service domain. Pakai versi Go yang disyaratkan `backend/go.mod` serta Flutter stable yang memenuhi constraint Dart dan kompatibel dengan kedua perangkat. |
+| PostgreSQL | Lokal untuk development dan database terkelola untuk pemakaian harian. Pertahankan tabel `users`, `wallets`, `categories`, `transactions`, `ledger_entries`, `refresh_sessions`, dan `audit_events`. |
+| API | JSON REST versi `/api/v1`. Aktifkan HTTPS untuk build rilis. Konfirmasi bentuk respons dan kode error aktual sebelum membuat model Flutter. Database hanya diakses backend. |
+| Hosting | Satu service/container Go dengan PostgreSQL terkelola, env terpisah, secret server, dan backup otomatis. Penyedia dipilih saat deployment berdasarkan dukungan Go/container, TLS, backup, dan biaya. |
+| Migrasi dan recovery | Gunakan migrasi SQL berversi di rilis. Uji alur database kosong dan database lokal yang sebelumnya memakai AutoMigrate. Buat backup sebelum migrasi data, dan lakukan restore ke database terpisah untuk verifikasi. |
+
+### Kontrak integrasi awal
+
+Path pada tabel relatif terhadap `/api/v1`. Endpoint yang tercantum sebagai tersedia berarti routenya terlihat pada kode, sementara perilakunya perlu diverifikasi dengan PostgreSQL.
+
+| Area | Route yang terlihat | Pekerjaan P0 sebelum rilis |
+| --- | --- | --- |
+| Akun | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `GET /users/me` | Tambahkan gate registrasi pribadi. Ubah logout dari mencabut semua sesi menjadi sesi perangkat yang meminta. Rotasi token perlu atomik per sesi. |
+| Dompet dan kategori | `/wallets`, `/categories`, endpoint pengarsipan | Tambahkan restore dan koreksi saldo awal. Tegakkan arsip hanya saat saldo nol, tepat satu dompet utama aktif, perlindungan penghapusan dompet utama, dan idempotensi pembukuan saldo awal. |
+| Transaksi | `GET/POST /transactions`, `POST /transactions/transfer`, `GET /transactions/:id`, `POST /transactions/:id/reverse` | Uji saldo dan ledger terhadap kegagalan, pastikan idempotensi termasuk retry pembatalan, dan kunci aturan filter serta respons validasi. |
+| Dashboard dan laporan | `GET /dashboard/summary`, `/reports/category-breakdown`, `/reports/reconciliation` | Pakai timezone eksplisit, periode kalender, filter dompet pada breakdown, dan perlakuan fee/pembatalan yang konsisten di semua layar. |
+| Ekspor dan status | `POST /users/me/export`, `GET /health`, `GET /ready` | Uji format CSV dan respons pada kedua perangkat. Verifikasi backup dan readiness dari environment rilis. |
+
+Backend sudah punya model, route, logika ledger, dan migrasi baseline dalam working tree. Frontend masih template Flutter dan belum memiliki layar aplikasi terhubung ke API. Saat implementasi, gunakan `backend/routes/routes.go`, DTO aktual, dan migrasi sebagai dasar pengecekan kontrak. `docs/API_CONTRACTS.md` dan `docs/TODO_BACKEND.md` membantu menelusuri rancangan awal.
+
+### Keamanan dan operasi minimum
+
+- Semua query bisnis dibatasi oleh `user_id` dari sesi yang tervalidasi. Filter kepemilikan juga berlaku untuk dompet asal, dompet tujuan, kategori, laporan, dan ekspor.
+- Gunakan Bcrypt dengan cost yang diukur dan validasi panjang byte sesuai implementasi. Tambahkan pembatasan percobaan login, registrasi, dan refresh. Redaksi password, token, kode undangan, payload finansial, dan parameter sensitif dari log aplikasi dan SQL. [OWASP · Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
+- Terapkan least privilege pada akun database runtime, simpan rahasia hanya di server, dan uji rotasi serta pencabutan sesi. Deploy dengan TLS, koneksi database terenkripsi, serta log request ID, latensi, dan kode error.
+- Jalankan backup otomatis harian dan uji restore sebelum memasukkan data pribadi. Target awal pemulihan adalah kehilangan data maksimal 24 jam dan service kembali dalam maksimal 4 jam. Jalankan rekonsiliasi untuk membandingkan saldo dengan jumlah ledger dan catat mismatch untuk ditelusuri.
+- Pisahkan database lokal/test dari data harian. Smoke test dan skenario kegagalan memakai data dummy.
+
+## 7. Urutan development
+
+| Milestone | Pekerjaan | Syarat lanjut |
+| --- | --- | --- |
+| M0 · Satu alur ujung ke ujung | Jalankan Go dan PostgreSQL lokal, cocokkan migrasi dan kontrak auth/wallet dengan kode, buat shell adaptif, lalu hubungkan Daftar → Masuk → Beranda → Dompet. Gunakan base URL development per perangkat dan hanya data uji. | Daftar dapat membuat dompet Tunai. Login dari dua target Flutter membaca saldo akun yang sama. |
+| M1 · Pembukuan harian | Tambahkan dompet dan kategori, pemasukan/pengeluaran, transfer, preview biaya, histori, koreksi, dan idempotensi. Jalankan uji integrasi PostgreSQL. | Satu skenario Tunai/BCA/GoPay lolos, termasuk saldo kurang, retry, dan reversal. |
+| M2 · Sinkronisasi dan laporan | Lengkapi refresh saat resume/foreground, status offline/timeout, ringkasan, laporan donat, filter, CSV, dan polesan UI dari Stitch. | Dua perangkat membaca perubahan dua arah dan laporan konsisten dengan ledger. |
+| M3 · Rilis pribadi | Deploy API dan DB, aktifkan gate registrasi dan hardening sesi, uji backup/restore, lalu pasang dan uji build release pada perangkat fisik. | Seluruh acceptance criteria P0 terpenuhi. Akun pribadi dapat dibuat melalui alur undangan. |
+
+### Build dan pembaruan pribadi
+
+- **Samsung Galaxy S20 FE:** tetapkan application ID, tambahkan izin Internet di manifest utama, lalu buat APK release yang ditandatangani dengan keystore privat dan pasang ke perangkat. Gunakan application ID serta kunci tanda tangan yang sama dan naikkan build number setiap pembaruan. [Flutter · Build and release an Android app](https://docs.flutter.dev/deployment/android)
+- **MacBook:** tetapkan bundle ID, konfigurasi `com.apple.security.network.client` untuk target yang memakai sandbox, dan uji konfigurasi Keychain. Buat build release macOS untuk Apple Silicon dan uji instalasi aplikasi `.app` di Mac pengguna dengan signing yang sesuai. [Flutter · Building macOS apps](https://docs.flutter.dev/platform-integration/macos/building)
+- **Siklus update:** rilis APK dan `.app` dengan versi dan catatan perubahan yang sama. Pada MVP, pasang versi baru secara manual. Uji pembaruan di atas versi lama pada kedua perangkat. Lakukan perubahan API secara kompatibel dengan satu versi build sebelumnya agar pengguna dapat memperbarui Mac dan HP pada waktu berbeda.
+
+## 8. Acceptance criteria sebelum digunakan harian
+
+| ID | Pengujian | Hasil yang harus terlihat |
+| --- | --- | --- |
+| AC-01 | Daftar dengan alias yang diizinkan, login di Mac dan S20 FE, lalu logout dari salah satu | Kedua perangkat melihat Tunai dan kategori yang sama. Logout menghapus sesi di perangkat tersebut. Perangkat lain tetap masuk. Percobaan daftar publik ditolak. |
+| AC-02 | Buat BCA dengan saldo awal Rp1.000.000 dan GoPay Rp0. Catat gaji Rp500.000 ke BCA, makan Rp35.000 dari BCA, dan transfer BCA → GoPay Rp250.000 dengan biaya Rp2.500 | BCA Rp1.212.500, GoPay Rp250.000, total saldo Rp1.462.500. Bila transaksi pada periode yang sama, pemasukan Rp500.000, pengeluaran Rp37.500, biaya admin Rp2.500, arus kas Rp462.500. |
+| AC-03 | Simpan di HP saat Mac membuka Beranda. Ulangi arah sebaliknya dari Mac saat HP membuka Riwayat. Uji juga setelah resume di jaringan berbeda | Pencatatan, saldo, dan data laporan menjadi konsisten dalam ≤20 detik pada kondisi uji online. Mac boleh dimatikan saat HP mencatat lewat jaringan seluler. |
+| AC-04 | Simulasikan timeout setelah commit, tutup dan buka kembali aplikasi, lalu ulangi dengan key yang sama | Riwayat, saldo, dan ledger berubah sekali. Key yang sama dengan payload berbeda mendapat konflik. |
+| AC-05 | Kirim dua transaksi pada dompet yang dananya hanya cukup untuk satu. Simulasikan error setelah debit di dalam transaksi database | Maksimal satu transaksi pada skenario pertama berhasil. Skenario kedua tidak menyisakan perubahan saldo, transaksi, atau ledger parsial. |
+| AC-06 | Batalkan transfer pada AC-02 lalu refresh kedua perangkat | BCA Rp1.465.000, GoPay Rp0, biaya admin Rp0, pengeluaran Rp35.000. Riwayat menandai transaksi asal dan mencatat pembatalan sekali. |
+| AC-07 | Uji dompet non-utama bersaldo nol, dompet arsip, dan kategori arsip. Koreksi saldo awal BCA dari Rp1.000.000 ke Rp1.050.000 | Arsip, pulihkan, atau hapus sesuai aturan WAL-02. Histori masih menunjukkan nama yang direferensikan, dan form baru memakai pilihan aktif. Koreksi menambah saldo BCA Rp50.000 tanpa mengubah total pemasukan. |
+| AC-08 | Uji transaksi dekat pergantian hari, Senin, dan awal bulan. Filter GoPay lalu BCA pada laporan | Pengelompokan sesuai WIB. Biaya transfer hanya muncul pada filter dompet asal dan dihitung sekali pada laporan gabungan. CSV menampilkan nominal dan status yang sama dengan histori untuk rentang yang diekspor. |
+| AC-09 | Akses data milik akun uji lain, periksa expiry/rotasi sesi, dan jalankan restore backup ke DB uji | API menolak akses silang, sesi mengikuti aturan, dan laporan rekonsiliasi hasil restore sesuai ledger. |
+| AC-10 | Pasang APK dan `.app` release pada perangkat target, lalu upgrade di atas versi lama | Kedua build tertaut ke API yang sama melalui HTTPS, dapat membaca data setelah pembaruan, dan berfungsi pada keyboard/touch sesuai platform. |
+
+## 9. Keputusan yang dapat ditunda
+
+Finalisasi logo, warna dan font persis dari aset Stitch, penyedia cloud, mekanisme pembaruan otomatis, dan rilis publik dapat mengikuti setelah alur inti stabil. Pekerjaan pertama adalah milestone M0 dengan PostgreSQL lokal dan data uji.

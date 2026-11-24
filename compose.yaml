@@ -1,0 +1,19 @@
+# Local development only. Use managed PostgreSQL, TLS, and external secrets for daily use.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: financial_db
+      POSTGRES_USER: financial
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U financial -d financial_db']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  postgres_data:

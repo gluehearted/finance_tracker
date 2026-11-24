@@ -1,30 +1,124 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/main.dart';
+import 'package:frontend/core/api.dart';
+import 'package:frontend/core/state.dart';
+import 'api_test.dart' show MemoryVault, FakeAdapter, response;
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('login is Indonesian and validates required fields', (
+    tester,
+  ) async {
+    final api = ApiClient(baseUrl: 'https://test.local', vault: MemoryVault());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiProvider.overrideWithValue(api)],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('KucingKeuangan'), findsOneWidget);
+    expect(find.text('Email alias'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
+    await tester.pumpAndSettle();
+    expect(find.text('Isi email yang valid'), findsOneWidget);
+    expect(find.text('Isi kolom ini'), findsOneWidget);
   });
+  for (final width in [360.0, 1280.0]) {
+    testWidgets('authenticated shell and forms fit at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final vault = MemoryVault();
+      vault.values['session'] = jsonEncode({
+        'user_id': 'account-a',
+        'access_token': 'token',
+        'refresh_token': 'refresh',
+      });
+      final dio = Dio(BaseOptions(baseUrl: 'https://test.local'));
+      dio.httpClientAdapter = FakeAdapter(
+        (o) async => switch (o.path) {
+          '/users/me' => response({
+            'data': {
+              'id': 'account-a',
+              'name': 'Gabriel',
+              'email': 'alias@example.com',
+            },
+          }),
+          '/wallets' => response({
+            'data': {
+              'wallets': [
+                {
+                  'id': 'cash',
+                  'name': 'Tunai',
+                  'wallet_type': 'cash',
+                  'balance': 100000,
+                  'is_default': true,
+                  'is_archived': false,
+                },
+              ],
+              'total_balance': 100000,
+            },
+          }),
+          '/categories' => response({
+            'data': {
+              'categories': [
+                {
+                  'id': 'food',
+                  'name': 'Makanan',
+                  'type': 'expense',
+                  'is_system': false,
+                  'is_archived': false,
+                },
+              ],
+            },
+          }),
+          '/dashboard/summary' => response({
+            'data': {
+              'total_balance': 100000,
+              'total_income': 0,
+              'total_expense': 0,
+              'total_admin_fee': 0,
+              'net_cash_flow': 0,
+            },
+          }),
+          '/reports/category-breakdown' => response({
+            'data': {'total_expense': 0, 'expense_by_category': []},
+          }),
+          _ => response({
+            'data': {
+              'items': [],
+              'pagination': {'total_pages': 1},
+            },
+          }),
+        },
+      );
+      final api = ApiClient(
+        baseUrl: dio.options.baseUrl,
+        vault: vault,
+        dio: dio,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [apiProvider.overrideWithValue(api)],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Halo, Gabriel 👋'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Catat sekarang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Catat keuangan'), findsOneWidget);
+      expect(find.text('Kategori'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }

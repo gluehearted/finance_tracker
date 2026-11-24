@@ -1,32 +1,33 @@
-# Personal Financial Tracker
+# KucingKeuangan
 
-Aplikasi pencatatan dan pelacak keuangan pribadi (*Personal Financial Tracker*) dengan arsitektur monorepo yang terdiri dari:
+Pencatatan keuangan pribadi Bahasa Indonesia, IDR integer, dan waktu WIB. Backend Go/Gin/GORM/PostgreSQL; satu aplikasi Flutter untuk Android dan macOS.
 
-- **Backend**: RESTful API berkinerja tinggi menggunakan **Go (Golang)**, **Gin Framework**, **GORM**, dan database relasional **PostgreSQL**.
-- **Frontend**: Aplikasi multi-platform (Android, iOS, macOS, Web) menggunakan **Flutter**.
+Alur tersedia: daftar berundang, sesi per perangkat, dompet/kategori, saldo awal dan koreksi atomik, pemasukan/pengeluaran, transfer dengan biaya, pembatalan dan catat ulang, histori berfilter, laporan kategori, polling 15 detik, serta ekspor CSV. Percobaan finansial yang belum terkonfirmasi disimpan aman dengan key/payload tetap.
 
-### Setup File Environment Backend
+## Development lokal
 
-1. Masuk ke direktori `backend/`:
-   ```bash
-   cd backend
-   ```
-2. Salin template `.env.example` menjadi `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-3. Sesuaikan isi file `backend/.env` dengan konfigurasi mesin lokal Anda:
-   ```env
-   # Server Configuration
-   PORT=8080
+1. Jalankan PostgreSQL lokal, atau `LOCAL_DB_PASSWORD=... docker compose up -d db`.
+2. Buat database development dan database test terpisah. Salin `backend/.env.example` ke `backend/.env` dan isi koneksi.
+3. Untuk membuat akun dummy, atur `REGISTRATION_ENABLED=true`, `REGISTRATION_ALLOWED_EMAILS`, dan `REGISTRATION_INVITATION_CODE` pada backend. Tutup pendaftaran kembali setelah setup.
+4. Dari `backend/`: `go run .`. Migrasi SQL berversi berjalan otomatis hanya dalam development, kecuali `RUN_MIGRATIONS` diatur eksplisit.
+5. Dari `frontend/`: `flutter pub get`, lalu `flutter run -d <device-id>`.
 
-   # Database Configuration (PostgreSQL)
-   DB_HOST=localhost
-   DB_PORT=5432
-   DB_USER=postgres
-   DB_PASSWORD=password_db_kamu
-   DB_NAME=financial_db
+Emulator Android memakai `http://10.0.2.2:8080/api/v1`; macOS memakai `http://localhost:8080/api/v1`. Override memakai `--dart-define=API_BASE_URL=https://.../api/v1`. Build release memerlukan HTTPS.
 
-   # Security & Authentication
-   JWT_SECRET=rahasia_jwt_yang_panjang_dan_aman
-   ```
+## Pemeriksaan
+
+```sh
+cd backend
+TEST_DATABASE_DSN='host=localhost user=postgres password=... dbname=financial_test_db sslmode=disable' go test -race ./...
+go vet ./...
+```
+
+Suite integrasi memerlukan database **khusus uji** dan menghapus data tabel aplikasi di database tersebut. Ia gagal dengan jelas bila koneksi tidak tersedia; uji tidak dilewati diam-diam.
+
+```sh
+cd frontend
+flutter analyze
+flutter test
+```
+
+Lihat [kontrak API](docs/API_CONTRACTS.md), [audit implementasi](docs/IMPLEMENTATION_AUDIT.md), [deployment Supabase + Render](docs/DEPLOYMENT.md), dan [pengujian emulator](frontend/README.md).

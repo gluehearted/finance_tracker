@@ -1,0 +1,39 @@
+name: Encrypted database backup
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: vars.ENABLE_DAILY_BACKUP == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: ${{ secrets.BACKUP_PGHOST }}
+      PGPORT: ${{ secrets.BACKUP_PGPORT }}
+      PGDATABASE: postgres
+      PGUSER: ${{ secrets.BACKUP_PGUSER }}
+      PGPASSWORD: ${{ secrets.BACKUP_PGPASSWORD }}
+      PGSSLMODE: require
+      BACKUP_SCHEMA: financial
+      BACKUP_DIR: ${{ runner.temp }}/backup
+      BACKUP_ENCRYPTION_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Back up and encrypt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PGHOST" && test -n "$PGUSER" && test -n "$PGPASSWORD" && test -n "$BACKUP_ENCRYPTION_PASSWORD"
+          mkdir -p "$BACKUP_DIR/encrypted"
+          docker run --rm --network host -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER -e PGPASSWORD -e PGSSLMODE -e BACKUP_SCHEMA -e BACKUP_DIR=/backup -v "$BACKUP_DIR:/backup" -v "$GITHUB_WORKSPACE/ops:/ops:ro" postgres:17 sh /ops/backup.sh
+          for backup_file in "$BACKUP_DIR"/*.dump; do
+            printf '%s' "$BACKUP_ENCRYPTION_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$BACKUP_DIR/encrypted/$(basename "$backup_file").gpg" "$backup_file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-database-backup
+          path: ${{ runner.temp }}/backup/encrypted/*.gpg
+          retention-days: 7
+          if-no-files-found: error

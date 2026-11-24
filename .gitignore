@@ -82,7 +82,11 @@ frontend/android/app/release/
 # =============================================================================
 # Documentation / Internal (as configured)
 # =============================================================================
-docs/
+docs/*
+!docs/PRD_Personal_Financial_Tracker.md
+!docs/IMPLEMENTATION_AUDIT.md
+!docs/API_CONTRACTS.md
+!docs/DEPLOYMENT.md
 
 # =============================================================================
 # Temporary Files & Logs
@@ -91,3 +95,10 @@ docs/
 *.tmp
 tmp/
 temp/
+
+# Private release material and database backups
+frontend/android/key.properties
+*.jks
+*.keystore
+*.dump
+backups/

@@ -1,91 +1,106 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 
 	"financial-tracker-backend/config"
 	"financial-tracker-backend/models"
+	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
 
 	"github.com/gin-gonic/gin"
 )
 
-type RegisterInput struct {
-	Name     string `json:"name" binding:"required"`
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6"`
-}
-
-type LoginInput struct {
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required"`
-}
-
+// Register handles POST /api/v1/auth/register
 func Register(c *gin.Context) {
-	var input RegisterInput
+	var input models.RegisterInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		utils.ErrorResponse(c, http.StatusBadRequest, err.Error())
+		utils.ValidationErrorResponse(c, err.Error())
 		return
 	}
 
-	hashedPassword, err := utils.HashPassword(input.Password)
+	authService := services.NewAuthService(config.DB)
+	user, err := authService.Register(input)
 	if err != nil {
-		utils.ErrorResponse(c, http.StatusInternalServerError, "Gagal memproses password")
+		if errors.Is(err, services.ErrRegistrationClosed) {
+			utils.ErrorResponse(c, http.StatusForbidden, utils.ErrCodeValidation, err.Error(), nil)
+			return
+		}
+		if errors.Is(err, services.ErrEmailExists) {
+			utils.ConflictResponse(c, "Email already registered", nil)
+			return
+		}
+		utils.ErrorResponse(c, http.StatusBadRequest, utils.ErrCodeValidation, err.Error(), nil)
 		return
 	}
 
-	user := models.User{
-		Name:     input.Name,
-		Email:    input.Email,
-		Password: hashedPassword,
-	}
-
-	if err := config.DB.Create(&user).Error; err != nil {
-		utils.ErrorResponse(c, http.StatusBadRequest, "Email sudah terdaftar")
-		return
-	}
-
-	// Otomatis buatkan 1 Dompet Utama (Cash) secara default
-	defaultWallet := models.Wallet{
-		UserID:    user.ID,
-		Name:      "Cash / Tunai",
-		Balance:   0,
-		IsDefault: true,
-	}
-	config.DB.Create(&defaultWallet)
-
-	utils.SuccessResponse(c, http.StatusCreated, "Registrasi berhasil!", gin.H{
-		"id":    user.ID,
-		"name":  user.Name,
-		"email": user.Email,
+	utils.SuccessResponse(c, http.StatusCreated, "User registered successfully", gin.H{
+		"user_id": user.ID,
+		"email":   user.Email,
+		"name":    user.Name,
 	})
 }
 
+// Login handles POST /api/v1/auth/login
 func Login(c *gin.Context) {
-	var input LoginInput
+	var input models.LoginInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		utils.ErrorResponse(c, http.StatusBadRequest, err.Error())
+		utils.ValidationErrorResponse(c, err.Error())
 		return
 	}
 
-	var user models.User
-	if err := config.DB.Where("email = ?", input.Email).First(&user).Error; err != nil {
-		utils.ErrorResponse(c, http.StatusUnauthorized, "Email atau password salah")
-		return
-	}
+	userAgent := c.GetHeader("User-Agent")
+	ipAddress := c.ClientIP()
 
-	if !utils.CheckPasswordHash(input.Password, user.Password) {
-		utils.ErrorResponse(c, http.StatusUnauthorized, "Email atau password salah")
-		return
-	}
-
-	token, err := utils.GenerateJWT(user.ID)
+	authService := services.NewAuthService(config.DB)
+	tokenPair, _, err := authService.Login(input, userAgent, ipAddress)
 	if err != nil {
-		utils.ErrorResponse(c, http.StatusInternalServerError, "Gagal generate token")
+		if errors.Is(err, services.ErrInvalidCredentials) {
+			utils.UnauthorizedResponse(c, "Invalid email or password")
+			return
+		}
+		utils.UnauthorizedResponse(c, err.Error())
 		return
 	}
 
-	utils.SuccessResponse(c, http.StatusOK, "Login berhasil!", gin.H{
-		"token": token,
-	})
+	utils.SuccessResponse(c, http.StatusOK, "Login successful", tokenPair)
+}
+
+// RefreshToken handles POST /api/v1/auth/refresh
+func RefreshToken(c *gin.Context) {
+	var input models.RefreshTokenInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.ValidationErrorResponse(c, err.Error())
+		return
+	}
+
+	userAgent := c.GetHeader("User-Agent")
+	ipAddress := c.ClientIP()
+
+	authService := services.NewAuthService(config.DB)
+	newPair, err := authService.RefreshToken(input.RefreshToken, userAgent, ipAddress)
+	if err != nil {
+		utils.UnauthorizedResponse(c, err.Error())
+		return
+	}
+
+	utils.SuccessResponse(c, http.StatusOK, "Token refreshed", newPair)
+}
+
+// Logout handles POST /api/v1/auth/logout
+func Logout(c *gin.Context) {
+	userID, exists := c.Get("user_id")
+	if !exists {
+		utils.UnauthorizedResponse(c, "Authentication required")
+		return
+	}
+
+	authService := services.NewAuthService(config.DB)
+	if err := authService.Logout(userID.(string), c.GetString("session_id")); err != nil {
+		utils.InternalErrorResponse(c)
+		return
+	}
+
+	utils.SuccessResponse(c, http.StatusOK, "Logged out successfully", nil)
 }

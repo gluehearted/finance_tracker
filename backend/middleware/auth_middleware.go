@@ -1,69 +1,63 @@
 package middleware
 
 import (
-	"fmt"
-	"net/http"
-	"os"
+	"financial-tracker-backend/config"
+	"financial-tracker-backend/models"
 	"strings"
+	"time"
 
 	"financial-tracker-backend/utils"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
 
+// AuthMiddleware validates JWT Bearer access token
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// 1. Ambil header Authorization (Format: "Bearer <token>")
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			utils.ErrorResponse(c, http.StatusUnauthorized, "Token otentikasi tidak ditemukan")
+			utils.UnauthorizedResponse(c, "Authentication token is required")
 			c.Abort()
 			return
 		}
 
-		// 2. Validasi format Bearer token
 		tokenParts := strings.Split(authHeader, " ")
 		if len(tokenParts) != 2 || tokenParts[0] != "Bearer" {
-			utils.ErrorResponse(c, http.StatusUnauthorized, "Format token tidak valid (Gunakan: Bearer <token>)")
+			utils.UnauthorizedResponse(c, "Invalid token format, expected: Bearer <token>")
 			c.Abort()
 			return
 		}
 
 		tokenString := tokenParts[1]
-		secret := os.Getenv("JWT_SECRET")
-
-		// 3. Parse dan Verifikasi Signature Token
-		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("metode signing tidak sesuai: %v", token.Header["alg"])
-			}
-			return []byte(secret), nil
-		})
-
-		if err != nil || !token.Valid {
-			utils.ErrorResponse(c, http.StatusUnauthorized, "Token tidak valid atau sudah kadaluwarsa")
+		claims, err := utils.ValidateAccessToken(tokenString)
+		if err != nil {
+			utils.UnauthorizedResponse(c, "Invalid or expired access token")
 			c.Abort()
 			return
 		}
 
-		// 4. Ekstrak Claim Payload (userID) dan simpan ke Context Gin
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			userID, exists := claims["user_id"].(string)
-			if !exists {
-				utils.ErrorResponse(c, http.StatusUnauthorized, "Payload token tidak valid")
-				c.Abort()
-				return
-			}
-
-			// Simpan userID ke context agar bisa dibaca oleh controller selanjutnya
-			c.Set("user_id", userID)
-			c.Next()
-		} else {
-			utils.ErrorResponse(c, http.StatusUnauthorized, "Gagal membaca klaim token")
+		userID, exists := claims["user_id"].(string)
+		if !exists || userID == "" {
+			utils.UnauthorizedResponse(c, "Invalid token payload")
 			c.Abort()
 			return
 		}
+
+		sessionID, _ := claims["sid"].(string)
+		var count int64
+		if config.DB == nil || sessionID == "" {
+			utils.UnauthorizedResponse(c, "Sesi tidak sah")
+			c.Abort()
+			return
+		}
+		err = config.DB.Model(&models.RefreshSession{}).Joins("JOIN users ON users.id = refresh_sessions.user_id").Where("refresh_sessions.id = ? AND refresh_sessions.user_id = ? AND revoked_at IS NULL AND expires_at > ? AND users.status = 'active'", sessionID, userID, time.Now()).Count(&count).Error
+		if err != nil || count != 1 {
+			utils.UnauthorizedResponse(c, "Sesi berakhir, silakan masuk kembali")
+			c.Abort()
+			return
+		}
+		c.Set("session_id", sessionID)
+		c.Set("user_id", userID)
+		c.Next()
 	}
 }
-

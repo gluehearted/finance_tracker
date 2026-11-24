@@ -1,140 +1,34 @@
-# Financial Tracker - Backend Service
+# Backend KucingKeuangan
 
-RESTful API service untuk **Personal Financial Tracker** yang dibangun menggunakan **Go (Golang)** dan **PostgreSQL**.
+Go mengikuti versi pada `go.mod`. Salin `.env.example` ke `.env`, buat database PostgreSQL, lalu `go run .`.
 
----
+- API: `/api/v1`; liveness `/health`, readiness `/ready` memeriksa database dan seluruh migrasi.
+- `DB_SCHEMA` default `public` untuk lokal; gunakan `financial` privat di Supabase.
+- `REGISTRATION_ENABLED=false` default. Membukanya memerlukan allowlist alias dan kode undangan server.
+- Financial writes memerlukan `Idempotency-Key` UUID: buat dompet, pencatatan, transfer, pembatalan, dan koreksi saldo awal.
+- Service mengambil lock akun sebelum lock dompet yang diurutkan ID; transaksi, ledger, saldo, receipt idempotensi, dan audit commit bersama. Lock per akun cocok untuk pemakaian pribadi; akun berbeda tidak saling mengunci.
+- Receipt menyimpan fingerprint operasi dan seluruh payload, beserta respons hasil commit pertama. Retry setelah pembatalan tetap mengembalikan respons commit awal.
+- Nominal integer rupiah, input maksimal 10¹⁵; penjumlahan saldo memeriksa overflow int64. Agregat yang melampaui int64 menghasilkan error, bukan angka terbungkus.
+- Ledger bersifat append-only. Koreksi membuat mutasi pembalik. Pembatalan saat saldo hasilnya negatif ditolak atomik.
+- Access token memakai ID sesi. Refresh mengunci dan mengganti hash token pada sesi yang sama. Logout hanya mencabut sesi peminta.
+- Rate limit auth 20 request/IP/menit per proses. Deployment ini satu instance; scaling memerlukan limiter bersama.
+- Log SQL tidak berisi query atau parameter. Jangan mengaktifkan logger SQL verbose dengan data pribadi.
 
-## 🛠️ Tech Stack & Dependencies
-
-- **Language**: Go 1.21+
-- **Web Framework**: [Gin Gonic](https://github.com/gin-gonic/gin)
-- **ORM**: [GORM](https://gorm.io/) with PostgreSQL Driver (`gorm.io/driver/postgres`)
-- **Authentication**: JWT (JSON Web Token) dengan [golang-jwt](https://github.com/golang-jwt/jwt/v5)
-- **Hashing**: [golang.org/x/crypto/bcrypt](https://pkg.go.dev/golang.org/x/crypto/bcrypt)
-- **UUID**: [google/uuid](https://github.com/google/uuid)
-- **Environment**: [godotenv](https://github.com/joho/godotenv)
-
----
-
-## ⚙️ Environment Variables
-
-Salin file `.env.example` ke `.env`:
-
-```bash
-cp .env.example .env
+```sh
+TEST_DATABASE_DSN='host=localhost user=postgres password=... dbname=financial_test_db sslmode=disable' go test -race ./...
+go vet ./...
 ```
 
-| Variabel        | Tipe    | Contoh Default       | Deskripsi                                  |
-| --------------- | ------- | -------------------- | ------------------------------------------ |
-| `PORT`        | Integer | `8080`             | Port server HTTP Gin                       |
-| `DB_HOST`     | String  | `localhost`        | Host database PostgreSQL                   |
-| `DB_PORT`     | Integer | `5432`             | Port database PostgreSQL                   |
-| `DB_USER`     | String  | `postgres`         | Username database PostgreSQL               |
-| `DB_PASSWORD` | String  | `password_kamu`    | Password database PostgreSQL               |
-| `DB_NAME`     | String  | `financial_db`     | Nama database PostgreSQL                   |
-| `JWT_SECRET`  | String  | `rahasia_jwt_kamu` | Kunci rahasia untuk tanda tangan JWT token |
+Database test harus terpisah: suite melakukan TRUNCATE tabel aplikasi. Tidak ada fallback ke database harian.
 
----
+Operator membaca konfigurasi server yang sama:
 
-## 🚀 Menjalankan Backend
-
-### 1. Persiapan Database
-
-Pastikan PostgreSQL sedang berjalan dan database telah dibuat:
-
-```sql
-CREATE DATABASE financial_db;
+```sh
+go run ./cmd/operator -action migrate
+go run ./cmd/operator -action reconcile -email alias@example.com
+go run ./cmd/operator -action reset-password -email alias@example.com
 ```
 
-### 2. Jalankan Server
+Pemulihan kata sandi hanya lewat terminal interaktif, meminta dua kali tanpa echo, dan mencabut semua sesi secara atomik. Jangan memasukkan kata sandi ke argumen command.
 
-```bash
-go run main.go
-```
-
-Database AutoMigrate akan otomatis membuat tabel:
-
-- `users`
-- `wallets`
-- `categories`
-- `transactions`
-
-### 3. Menjalankan Unit Test
-
-```bash
-go test -v ./...
-```
-
----
-
-## 📋 Endpoint API & Contoh Penggunaan (cURL)
-
-Base URL: `http://localhost:8080/api/v1`
-
-### 1. Health Check
-
-```bash
-curl -X GET http://localhost:8080/api/v1/health
-```
-
-### 2. Registrasi User Baru
-
-```bash
-curl -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Budi Santoso",
-    "email": "budi@example.com",
-    "password": "password123"
-  }'
-```
-
-*Catatan: Saat registrasi berhasil, sistem otomatis membuat satu dompet default "Cash / Tunai" dengan saldo 0.*
-
-### 3. Login User
-
-```bash
-curl -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "budi@example.com",
-    "password": "password123"
-  }'
-```
-
-Response:
-
-```json
-{
-  "code": 200,
-  "message": "Login berhasil!",
-  "data": {
-    "token": "<JWT_TOKEN_STRING>"
-  }
-}
-```
-
-### 4. Cek Profil / Current User
-
-```bash
-curl -X GET http://localhost:8080/api/v1/users/me \
-  -H "Authorization: Bearer <JWT_TOKEN_STRING>"
-```
-
-### 5. Transfer Antar Dompet (ACID Transaction)
-
-```bash
-curl -X POST http://localhost:8080/api/v1/transactions/transfer \
-  -H "Authorization: Bearer <JWT_TOKEN_STRING>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "source_wallet_id": "7fa4ca8b-d748-4cb9-994c-473d09268f78",
-    "destination_wallet_id": "89b5dc64-0371-460b-80a9-25f058097f4a",
-    "amount": 250000.0,
-    "admin_fee": 2500.0,
-    "description": "Transfer bulanan ke tabungan",
-    "transaction_date": "2026-10-14T15:30:00Z"
-  }'
-```
-
-Transfer ini menjamin atomisitas (ACID) dengan mengunci baris dompet (`FOR UPDATE`) selama mutasi saldo berlangsung untuk mencegah kondisi balapan (*race condition*).
+Produksi memakai migrasi owner sekali sebelum deploy, lalu `RUN_MIGRATIONS=false` dengan role runtime terbatas. [Panduan deploy](../docs/DEPLOYMENT.md) dan [kontrak API](../docs/API_CONTRACTS.md).

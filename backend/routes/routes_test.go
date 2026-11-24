@@ -29,12 +29,12 @@ func TestHealthCheckEndpoint(t *testing.T) {
 		t.Fatalf("failed to parse response JSON: %v", err)
 	}
 
-	if res.Status != "success" {
-		t.Errorf("expected status 'success', got %s", res.Status)
+	if !res.Success {
+		t.Errorf("expected success true, got %v", res.Success)
 	}
 
-	if res.Message != "API Go running!" {
-		t.Errorf("expected message 'API Go running!', got %s", res.Message)
+	if res.Message != "API is running" {
+		t.Errorf("expected message 'API is running', got %s", res.Message)
 	}
 
 	if origin := w.Header().Get("Access-Control-Allow-Origin"); origin != "*" {

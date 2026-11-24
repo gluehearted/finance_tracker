@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: kucingkeuangan-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/ready
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: '5432'
+      - key: DB_NAME
+        value: postgres
+      - key: DB_SCHEMA
+        value: financial
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+      - key: DB_MAX_OPEN_CONNS
+        value: '5'
+      - key: DB_MAX_IDLE_CONNS
+        value: '1'
+      - key: RUN_MIGRATIONS
+        value: 'false'
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: REGISTRATION_ENABLED
+        value: 'false'
+      - key: REGISTRATION_ALLOWED_EMAILS
+        sync: false
+      - key: REGISTRATION_INVITATION_CODE
+        sync: false

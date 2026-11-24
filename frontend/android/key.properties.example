@@ -1,0 +1,4 @@
+storePassword=replace-locally
+keyPassword=replace-locally
+keyAlias=kucingkeuangan
+storeFile=/absolute/private/path/kucingkeuangan-upload.jks

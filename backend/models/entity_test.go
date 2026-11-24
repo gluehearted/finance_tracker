@@ -32,7 +32,7 @@ func TestUserBeforeCreate(t *testing.T) {
 }
 
 func TestWalletBeforeCreate(t *testing.T) {
-	w := Wallet{Name: "Cash"}
+	w := Wallet{Name: "Cash", WalletType: WalletTypeCash}
 	err := w.BeforeCreate(nil)
 	if err != nil {
 		t.Fatalf("expected nil error, got %v", err)
@@ -43,7 +43,7 @@ func TestWalletBeforeCreate(t *testing.T) {
 }
 
 func TestTransactionBeforeCreate(t *testing.T) {
-	tx := Transaction{Amount: 1000}
+	tx := Transaction{Amount: 1000, Type: TypeExpense}
 	err := tx.BeforeCreate(nil)
 	if err != nil {
 		t.Fatalf("expected nil error, got %v", err)
