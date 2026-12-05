@@ -203,4 +203,6 @@ Jalankan `flutter analyze`, `flutter test`, dan `frontend/integration_test/prd_f
 
 ### Rujukan proyek
 
+[Rencana optimasi backend](./BACKEND_PERFORMANCE_PLAN.md) memuat hasil benchmark, urutan perubahan API dan refresh, serta kriteria uji sebelum rollout.
+
 `docs/API_CONTRACTS.md`, `docs/IMPLEMENTATION_AUDIT.md`, `docs/DEPLOYMENT.md`, `backend/routes/routes.go`, `backend/services/atomic.go`, `backend/services/wallet_service.go`, `frontend/lib/core/state.dart`, dan `frontend/lib/core/api.dart`.
