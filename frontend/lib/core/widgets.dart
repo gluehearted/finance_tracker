@@ -1,14 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'kosi.dart';
 import 'models.dart';
+import 'theme.dart';
 
-const terracotta = Color(0xFFAF5B45);
-const ink = Color(0xFF332C29);
-const sage = Color(0xFF4F7764);
-void message(BuildContext context, String text) {
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
+String displayMoney(int amount, {required bool hidden}) =>
+    hidden ? 'Rp ••••••' : rupiah(amount);
+
+IconData walletIcon(String type) => switch (type) {
+  'cash' => Icons.payments_outlined,
+  'bank' => Icons.account_balance_outlined,
+  'e_wallet' => Icons.phone_android_outlined,
+  'investment' => Icons.trending_up,
+  _ => Icons.account_balance_wallet_outlined,
+};
+
+void message(BuildContext context, String text, {KosiMotion? motion}) {
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: motion == null
+          ? Text(text)
+          : Row(
+              children: [
+                Kosi(size: 48, motion: motion),
+                const SizedBox(width: 10),
+                Expanded(child: Text(text)),
+              ],
+            ),
+      showCloseIcon: motion != null,
+    ),
+  );
 }
 
 Future<bool> confirm(
@@ -90,56 +114,69 @@ class FormFrame extends StatelessWidget {
   final String title;
   final Widget child;
   final List<Widget> actions;
-  final bool busy;
+  final bool busy, sheet;
   const FormFrame({
     super.key,
     required this.title,
     required this.child,
     required this.actions,
     this.busy = false,
+    this.sheet = false,
   });
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final contents = Padding(
+      padding: EdgeInsets.all(sheet ? 16 : 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Tutup',
-                    onPressed: busy ? null : () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
               ),
-              const SizedBox(height: 20),
-              Flexible(child: SingleChildScrollView(child: child)),
-              const SizedBox(height: 20),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: actions,
+              IconButton(
+                tooltip: 'Tutup',
+                onPressed: busy ? null : () => Navigator.pop(context),
+                icon: const Icon(Icons.close),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 16),
+          Flexible(child: SingleChildScrollView(child: child)),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ],
+        ],
       ),
-    ),
-  );
+    );
+    return PopScope(
+      canPop: !busy,
+      child: sheet
+          ? Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SafeArea(top: false, child: contents),
+            )
+          : Dialog(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: contents,
+              ),
+            ),
+    );
+  }
 }
 
 class SectionTitle extends StatelessWidget {
@@ -168,7 +205,7 @@ class EmptyState extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
     child: Column(
       children: [
-        const Icon(Icons.pets_outlined, size: 42, color: terracotta),
+        Icon(Icons.inbox_outlined, size: 36, color: context.palette.muted),
         const SizedBox(height: 16),
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -178,49 +215,155 @@ class EmptyState extends StatelessWidget {
   );
 }
 
+class ToneIcon extends StatelessWidget {
+  final IconData icon;
+  final Tone tone;
+  const ToneIcon({super.key, required this.icon, required this.tone});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 40,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: tone.foreground, size: 22),
+    ),
+  );
+}
+
+class StatusNotice extends StatelessWidget {
+  final IconData icon;
+  final Tone tone;
+  final String title;
+  final String? detail;
+  final Widget? action;
+  final Widget? illustration;
+  const StatusNotice({
+    super.key,
+    required this.icon,
+    required this.tone,
+    required this.title,
+    this.detail,
+    this.action,
+    this.illustration,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          illustration ?? Icon(icon, size: 22, color: tone.foreground),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: tone.foreground,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (detail != null)
+                  Text(detail!, style: TextStyle(color: tone.foreground)),
+                if (action != null) action!,
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class EntryTile extends StatelessWidget {
   final Entry entry;
   final VoidCallback onTap;
-  const EntryTile(this.entry, {super.key, required this.onTap});
+  final bool hidden;
+  const EntryTile(
+    this.entry, {
+    super.key,
+    required this.onTap,
+    this.hidden = false,
+  });
+
   @override
   Widget build(BuildContext context) {
-    final income = entry.type == 'income';
-    final color = income
-        ? sage
-        : entry.type == 'expense'
-        ? terracotta
-        : ink;
-    return ListTile(
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      leading: CircleAvatar(
-        backgroundColor: color.withValues(alpha: .10),
-        child: Icon(
-          income
-              ? Icons.south_west
-              : entry.type == 'transfer'
-              ? Icons.swap_horiz
-              : entry.type == 'reversal'
-              ? Icons.undo
-              : Icons.north_east,
-          color: color,
-        ),
+    final tone = context.palette.toneFor(entry.type);
+    final icon = switch (entry.type) {
+      'income' => Icons.south_west,
+      'expense' => Icons.north_east,
+      'transfer' => Icons.swap_horiz,
+      'reversal' => Icons.undo,
+      _ => Icons.account_balance_wallet_outlined,
+    };
+    final sign = switch (entry.type) {
+      'income' => '+',
+      'expense' => '−',
+      _ => '',
+    };
+    final amount = Text(
+      '${hidden ? '' : sign}${displayMoney(entry.amount, hidden: hidden)}',
+      style: TextStyle(
+        color: tone.foreground,
+        fontWeight: FontWeight.w700,
+        fontFeatures: tabularFigures,
+        decoration: entry.status == 'reversed'
+            ? TextDecoration.lineThrough
+            : null,
       ),
-      title: Text(entry.title),
-      subtitle: Text(
-        '${entry.statusLabel} · ${dateLabel(entry.at)}${entry.type == 'transfer' ? '\nAdmin ${rupiah(entry.fee)}' : ''}',
-      ),
-      isThreeLine: entry.type == 'transfer',
-      trailing: Text(
-        '${income ? '+' : ''}${rupiah(entry.amount)}',
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w600,
-          decoration: entry.status == 'reversed'
-              ? TextDecoration.lineThrough
-              : null,
-        ),
-      ),
+    );
+    final type = typeLabels[entry.type] ?? entry.type;
+    final detail = Text(
+      '$type · ${entry.statusLabel} · ${dateLabel(entry.at)}'
+      '${entry.type == 'transfer' && entry.fee > 0 ? '\nAdmin ${displayMoney(entry.fee, hidden: hidden)}' : ''}',
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth < 360 ||
+            MediaQuery.textScalerOf(context).scale(14) > 18;
+        return ListTile(
+          onTap: onTap,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          leading: ToneIcon(icon: icon, tone: tone),
+          title: Text(
+            entry.title,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          subtitle: stacked
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [amount, detail],
+                )
+              : detail,
+          trailing: stacked
+              ? null
+              : ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .40,
+                  ),
+                  child: amount,
+                ),
+        );
+      },
     );
   }
 }

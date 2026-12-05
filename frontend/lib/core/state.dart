@@ -515,9 +515,23 @@ class AppController extends Notifier<AppData> {
     }
   }
 
+  Future<void> renameProfile(String name) async {
+    final epoch = _epoch;
+    final result = await api.request(
+      '/users/me',
+      method: 'PATCH',
+      data: {'name': name},
+    );
+    if (epoch != _epoch || state.profile == null) return;
+    state = state.copy(
+      profile: {...state.profile!, ...result['data'] as Json},
+      error: state.error,
+    );
+  }
+
   Future<void> toggleHidden() async {
     final hidden = !state.hideBalance;
-    state = state.copy(hideBalance: hidden);
+    state = state.copy(hideBalance: hidden, error: state.error);
     await api.vault.write('hidden_${api.accountId}', hidden.toString());
   }
 

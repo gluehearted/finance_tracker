@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/models.dart';
 import '../../core/state.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
 Future<void> openSettings(BuildContext context) =>
@@ -101,15 +102,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> rename() async {
-    final value = TextEditingController(
-      text: ref.read(appProvider).profile?['name'],
-    );
+    var value = (ref.read(appProvider).profile?['name'] as String?) ?? '';
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Nama panggilan'),
-        content: TextField(
-          controller: value,
+        content: TextFormField(
+          initialValue: value,
+          onChanged: (name) => value = name,
           maxLength: 100,
           decoration: const InputDecoration(labelText: 'Nama'),
         ),
@@ -119,20 +119,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             child: const Text('Kembali'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, value.text.trim()),
+            onPressed: () => Navigator.pop(context, value.trim()),
             child: const Text('Simpan'),
           ),
         ],
       ),
     );
-    value.dispose();
     if (name == null || name.length < 2 || !mounted) return;
-    await perform(context, () async {
-      await ref
-          .read(apiProvider)
-          .request('/users/me', method: 'PATCH', data: {'name': name});
-      await ref.read(appProvider.notifier).restore();
-    }, success: 'Profil diperbarui.');
+    await perform(
+      context,
+      () => ref.read(appProvider.notifier).renameProfile(name),
+      success: 'Profil diperbarui.',
+    );
   }
 
   Future<void> logout() async {
@@ -202,15 +200,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: Text(busy ? 'Menyiapkan CSV…' : 'Ekspor histori CSV'),
             subtitle: const Text('Pilih rentang tanggal WIB.'),
             onTap: busy ? null : export,
+            trailing: busy
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Menyiapkan CSV',
+                    ),
+                  )
+                : null,
           ),
           const Divider(),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.cloud_done_outlined),
-            title: Text(
+            leading: Icon(
               data.error == null
-                  ? 'Terhubung ke server'
-                  : 'Data mungkin belum terbaru',
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+            ),
+            title: Text(
+              data.error != null
+                  ? 'Data mungkin belum terbaru'
+                  : data.syncedAt == null
+                  ? 'Menunggu pembaruan data'
+                  : 'Data tersinkron',
             ),
             subtitle: Text(
               data.syncedAt == null
@@ -387,7 +400,10 @@ class _CategoryFormState extends ConsumerState<CategoryForm> {
               onChanged: busy ? null : (v) => setState(() => type = v!),
             ),
           if (error != null)
-            Text(error!, style: const TextStyle(color: terracotta)),
+            Text(
+              error!,
+              style: TextStyle(color: context.palette.expense.foreground),
+            ),
         ],
       ),
     ),

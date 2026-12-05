@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../core/state.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
 class WalletsScreen extends ConsumerWidget {
@@ -9,6 +10,8 @@ class WalletsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(appProvider);
+    final active = data.wallets.where((wallet) => !wallet.archived);
+    final archived = data.wallets.where((wallet) => wallet.archived);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -20,98 +23,86 @@ class WalletsScreen extends ConsumerWidget {
             label: const Text('Tambah'),
           ),
         ),
-        const Text('Satu tempat untuk setiap saldo yang kamu pantau.'),
-        const SizedBox(height: 16),
-        if (data.wallets.isEmpty)
+        if (data.ready && active.isEmpty)
           const EmptyState(
-            'Belum ada dompet',
-            'Tambahkan dompet pertama untuk mulai mencatat.',
+            'Belum ada dompet aktif',
+            'Tambah atau aktifkan dompet untuk mulai mencatat.',
           ),
-        ...data.wallets.map(
-          (w) => Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: w.archived
-                            ? Colors.grey.shade200
-                            : const Color(0xFFEEDFD6),
-                        child: Icon(
-                          w.type == 'bank'
-                              ? Icons.account_balance_outlined
-                              : w.type == 'cash'
-                              ? Icons.payments_outlined
-                              : Icons.account_balance_wallet_outlined,
-                          color: ink,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              w.name,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            Text(
-                              '${walletTypes[w.type]}${w.isDefault ? ' · Utama' : ''}${w.archived ? ' · Diarsipkan' : ''}',
-                            ),
-                          ],
-                        ),
-                      ),
-                      PopupMenuButton<String>(
-                        tooltip: 'Kelola ${w.name}',
-                        onSelected: (action) => manage(context, ref, w, action),
-                        itemBuilder: (_) => [
-                          if (!w.archived) ...[
-                            const PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Ubah dompet'),
-                            ),
-                            if (!w.isDefault)
-                              const PopupMenuItem(
-                                value: 'default',
-                                child: Text('Jadikan utama'),
-                              ),
-                            const PopupMenuItem(
-                              value: 'opening',
-                              child: Text('Koreksi saldo awal'),
-                            ),
-                            if (!w.isDefault)
-                              const PopupMenuItem(
-                                value: 'archive',
-                                child: Text('Arsipkan'),
-                              ),
-                          ] else
-                            const PopupMenuItem(
-                              value: 'restore',
-                              child: Text('Aktifkan kembali'),
-                            ),
-                          if (!w.isDefault)
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Hapus permanen'),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    data.hideBalance ? 'Rp ••••••' : rupiah(w.balance),
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        if (active.isNotEmpty) ...[
+          const SectionTitle('Aktif'),
+          for (final wallet in active)
+            walletCard(context, ref, wallet, data.hideBalance),
+        ],
+        if (archived.isNotEmpty) ...[
+          const SectionTitle('Diarsipkan'),
+          for (final wallet in archived)
+            walletCard(context, ref, wallet, data.hideBalance),
+        ],
       ],
+    );
+  }
+
+  Widget walletCard(
+    BuildContext context,
+    WidgetRef ref,
+    Wallet wallet,
+    bool hidden,
+  ) {
+    final colors = context.palette;
+    final text = Theme.of(context).textTheme;
+    return Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        leading: ToneIcon(
+          icon: walletIcon(wallet.type),
+          tone: wallet.archived ? colors.toneFor(wallet.type) : colors.income,
+        ),
+        title: Text(wallet.name, style: text.titleMedium),
+        subtitle: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${walletTypes[wallet.type]}${wallet.isDefault ? ' · Utama' : ''}',
+              style: text.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              displayMoney(wallet.balance, hidden: hidden),
+              style: text.titleLarge?.copyWith(fontFeatures: tabularFigures),
+            ),
+          ],
+        ),
+        trailing: PopupMenuButton<String>(
+          tooltip: 'Kelola ${wallet.name}',
+          onSelected: (action) => manage(context, ref, wallet, action),
+          itemBuilder: (_) => [
+            if (!wallet.archived) ...[
+              const PopupMenuItem(value: 'edit', child: Text('Ubah dompet')),
+              if (!wallet.isDefault)
+                const PopupMenuItem(
+                  value: 'default',
+                  child: Text('Jadikan utama'),
+                ),
+              const PopupMenuItem(
+                value: 'opening',
+                child: Text('Koreksi saldo awal'),
+              ),
+              if (!wallet.isDefault && wallet.balance == 0)
+                const PopupMenuItem(value: 'archive', child: Text('Arsipkan')),
+            ] else
+              const PopupMenuItem(
+                value: 'restore',
+                child: Text('Aktifkan kembali'),
+              ),
+            if (!wallet.isDefault && wallet.balance == 0)
+              const PopupMenuItem(
+                value: 'delete',
+                child: Text('Hapus permanen'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -315,7 +306,10 @@ class _WalletFormState extends ConsumerState<WalletForm> {
                 'Selesaikan simpanan belum terkonfirmasi di layar utama.',
               ),
             if (error != null)
-              Text(error!, style: const TextStyle(color: terracotta)),
+              Text(
+                error!,
+                style: TextStyle(color: context.palette.expense.foreground),
+              ),
           ],
         ),
       ),
@@ -351,15 +345,23 @@ class _OpeningBalanceFormState extends ConsumerState<OpeningBalanceForm> {
     )) {
       return;
     }
+    if (!mounted) return;
+    final hidden = ref.read(appProvider).hideBalance;
     setState(() => busy = true);
     try {
-      await ref.read(appProvider.notifier).mutate(
+      final result = await ref.read(appProvider.notifier).mutate(
         '/wallets/${widget.wallet.id}/opening-balance',
         {'amount': int.parse(amount.text)},
       );
       if (mounted) {
+        final balance = result['data']?['balance'];
         Navigator.pop(context);
-        message(context, 'Saldo awal dikoreksi.');
+        message(
+          context,
+          balance is int
+              ? 'Saldo awal dikoreksi. Saldo saat ini ${displayMoney(balance, hidden: hidden)}.'
+              : 'Saldo awal dikoreksi.',
+        );
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -369,36 +371,69 @@ class _OpeningBalanceFormState extends ConsumerState<OpeningBalanceForm> {
   }
 
   @override
-  Widget build(BuildContext context) => FormFrame(
-    title: 'Koreksi saldo awal',
-    busy: busy,
-    actions: [
-      FilledButton(
-        onPressed:
-            busy ||
-                ref.watch(appProvider).pending != null ||
-                !ref.watch(appProvider).online
-            ? null
-            : save,
-        child: const Text('Konfirmasi koreksi'),
+  Widget build(BuildContext context) {
+    final data = ref.watch(appProvider);
+    final wallet = data.wallets
+        .where((wallet) => wallet.id == widget.wallet.id)
+        .firstOrNull;
+    final balance = wallet == null
+        ? '—'
+        : displayMoney(wallet.balance, hidden: data.hideBalance);
+    return FormFrame(
+      title: 'Koreksi saldo awal',
+      busy: busy,
+      actions: [
+        FilledButton(
+          onPressed:
+              busy ||
+                  data.pending != null ||
+                  !data.walletsFresh ||
+                  wallet == null
+              ? null
+              : save,
+          child: const Text('Konfirmasi koreksi'),
+        ),
+      ],
+      child: Form(
+        key: form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.wallet.name,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Saldo saat ini · $balance',
+              style: const TextStyle(fontFeatures: tabularFigures),
+            ),
+            const SizedBox(height: 16),
+            MoneyField(
+              controller: amount,
+              label: 'Saldo awal pengganti',
+              zero: true,
+              enabled: !busy,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Saldo saat ini akan mengikuti selisih saldo awal. Pemasukan periode tetap sama.',
+            ),
+            if (!data.walletsFresh)
+              TextButton(
+                onPressed: () =>
+                    ref.read(appProvider.notifier).refresh(force: true),
+                child: const Text('Muat ulang saldo'),
+              ),
+            if (error != null)
+              StatusNotice(
+                icon: Icons.error_outline,
+                tone: context.palette.expense,
+                title: error!,
+              ),
+          ],
+        ),
       ),
-    ],
-    child: Form(
-      key: form,
-      child: Column(
-        children: [
-          Text(widget.wallet.name),
-          const SizedBox(height: 16),
-          MoneyField(
-            controller: amount,
-            label: 'Saldo awal pengganti',
-            zero: true,
-            enabled: !busy,
-          ),
-          if (error != null)
-            Text(error!, style: const TextStyle(color: terracotta)),
-        ],
-      ),
-    ),
-  );
+    );
+  }
 }

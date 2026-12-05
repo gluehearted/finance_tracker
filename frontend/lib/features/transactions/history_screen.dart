@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models.dart';
 import '../../core/state.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'transaction_form.dart';
 
@@ -36,110 +37,153 @@ class HistoryScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SectionTitle('Riwayat pencatatan'),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            SizedBox(
-              width: 190,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(filter.type),
-                initialValue: filter.type,
-                decoration: const InputDecoration(labelText: 'Jenis'),
-                items: [
-                  const DropdownMenuItem(child: Text('Semua jenis')),
-                  ...typeLabels.entries.map(
-                    (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
-                  ),
-                ],
-                onChanged: (v) => update(type: v, setType: true),
-              ),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            leading: const Icon(Icons.tune),
+            title: const Text('Filter riwayat'),
+            subtitle: Text(
+              [
+                if (filter.type != null)
+                  typeLabels[filter.type] ?? filter.type!,
+                if (filter.walletId != null)
+                  data.wallets
+                          .where((wallet) => wallet.id == filter.walletId)
+                          .firstOrNull
+                          ?.name ??
+                      'Dompet terpilih',
+                if (filter.categoryId != null)
+                  data.categories
+                          .where((category) => category.id == filter.categoryId)
+                          .firstOrNull
+                          ?.name ??
+                      'Kategori terpilih',
+                if (filter.start != null) 'Rentang tanggal',
+                if (filter.type == null &&
+                    filter.walletId == null &&
+                    filter.categoryId == null &&
+                    filter.start == null)
+                  'Semua pencatatan',
+              ].join(' · '),
             ),
-            SizedBox(
-              width: 190,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(filter.walletId),
-                initialValue:
-                    data.wallets.any((wallet) => wallet.id == filter.walletId)
-                    ? filter.walletId
-                    : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Dompet'),
-                items: [
-                  const DropdownMenuItem(child: Text('Semua dompet')),
-                  ...data.wallets.map(
-                    (w) => DropdownMenuItem(value: w.id, child: Text(w.name)),
-                  ),
-                ],
-                onChanged: (v) => update(wallet: v, setWallet: true),
-              ),
-            ),
-            SizedBox(
-              width: 210,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(filter.categoryId),
-                initialValue:
-                    data.categories.any(
-                      (category) => category.id == filter.categoryId,
-                    )
-                    ? filter.categoryId
-                    : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Kategori'),
-                items: [
-                  const DropdownMenuItem(child: Text('Semua kategori')),
-                  ...data.categories.map(
-                    (c) => DropdownMenuItem(
-                      value: c.id,
-                      child: Text(
-                        '${c.name} · ${typeLabels[c.type]}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            expandedAlignment: Alignment.centerLeft,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(filter.type),
+                      initialValue: filter.type,
+                      decoration: const InputDecoration(labelText: 'Jenis'),
+                      items: [
+                        const DropdownMenuItem(child: Text('Semua jenis')),
+                        ...typeLabels.entries.map(
+                          (e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(e.value),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => update(type: v, setType: true),
                     ),
                   ),
-                ],
-                onChanged: (v) => update(category: v, setCategory: true),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final now = wib(DateTime.now());
-                final dates = await showDateRangePicker(
-                  context: context,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(now.year, now.month, now.day),
-                );
-                if (dates != null) {
-                  controller.setFilters(
-                    history: HistoryFilter(
-                      walletId: filter.walletId,
-                      categoryId: filter.categoryId,
-                      type: filter.type,
-                      start: fromWib(dates.start, 0, 0),
-                      end: fromWib(
-                        dates.end.add(const Duration(days: 1)),
-                        0,
-                        0,
-                      ),
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(filter.walletId),
+                      initialValue:
+                          data.wallets.any(
+                            (wallet) => wallet.id == filter.walletId,
+                          )
+                          ? filter.walletId
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Dompet'),
+                      items: [
+                        const DropdownMenuItem(child: Text('Semua dompet')),
+                        ...data.wallets.map(
+                          (w) => DropdownMenuItem(
+                            value: w.id,
+                            child: Text(w.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => update(wallet: v, setWallet: true),
                     ),
-                  );
-                }
-              },
-              icon: const Icon(Icons.date_range),
-              label: Text(
-                filter.start == null
-                    ? 'Semua tanggal'
-                    : '${dayLabel(filter.start!)} – ${dayLabel(filter.end!.subtract(const Duration(seconds: 1)))}',
+                  ),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(filter.categoryId),
+                      initialValue:
+                          data.categories.any(
+                            (category) => category.id == filter.categoryId,
+                          )
+                          ? filter.categoryId
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Kategori'),
+                      items: [
+                        const DropdownMenuItem(child: Text('Semua kategori')),
+                        ...data.categories.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              '${c.name} · ${typeLabels[c.type]}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => update(category: v, setCategory: true),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final now = wib(DateTime.now());
+                      final dates = await showDateRangePicker(
+                        context: context,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(now.year, now.month, now.day),
+                      );
+                      if (dates != null && context.mounted) {
+                        controller.setFilters(
+                          history: HistoryFilter(
+                            walletId: filter.walletId,
+                            categoryId: filter.categoryId,
+                            type: filter.type,
+                            start: fromWib(dates.start, 0, 0),
+                            end: fromWib(
+                              dates.end.add(const Duration(days: 1)),
+                              0,
+                              0,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.date_range),
+                    label: Text(
+                      filter.start == null
+                          ? 'Semua tanggal'
+                          : '${dayLabel(filter.start!)} – ${dayLabel(filter.end!.subtract(const Duration(seconds: 1)))}',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        controller.setFilters(history: const HistoryFilter()),
+                    child: const Text('Reset filter'),
+                  ),
+                ],
               ),
-            ),
-            TextButton(
-              onPressed: () =>
-                  controller.setFilters(history: const HistoryFilter()),
-              child: const Text('Reset filter'),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
         if (data.ready && data.history.isEmpty)
           const EmptyState(
             'Belum ada pencatatan',
@@ -158,38 +202,46 @@ class HistoryScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-            EntryTile(entry, onTap: () => openDetail(context, entry.id)),
+            EntryTile(
+              entry,
+              hidden: data.hideBalance,
+              onTap: () => openDetail(context, entry.id),
+            ),
           ];
         }),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: 'Halaman sebelumnya',
-              onPressed: !data.loading && filter.page > 1
-                  ? () => controller.moveHistory(next: false)
-                  : null,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Text(
-              data.cursorHistory
-                  ? 'Halaman ${filter.page}'
-                  : 'Halaman ${filter.page} / ${data.totalPages}',
-            ),
-            IconButton(
-              tooltip: 'Halaman berikutnya',
-              onPressed:
-                  !data.loading &&
-                      (data.cursorHistory
-                          ? data.hasMoreHistory
-                          : filter.page < data.totalPages)
-                  ? () => controller.moveHistory(next: true)
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
+        if (data.ready && (data.history.isNotEmpty || filter.page > 1))
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              IconButton(
+                tooltip: 'Halaman sebelumnya',
+                onPressed: !data.loading && filter.page > 1
+                    ? () => controller.moveHistory(next: false)
+                    : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text(
+                data.cursorHistory
+                    ? 'Halaman ${filter.page}'
+                    : 'Halaman ${filter.page} / ${data.totalPages}',
+              ),
+              IconButton(
+                tooltip: 'Halaman berikutnya',
+                onPressed:
+                    !data.loading &&
+                        (data.cursorHistory
+                            ? data.hasMoreHistory
+                            : filter.page < data.totalPages)
+                    ? () => controller.moveHistory(next: true)
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -238,16 +290,18 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
 
   Future<void> reverse() async {
     final e = entry!;
+    final hidden = ref.read(appProvider).hideBalance;
+    String money(int amount) => displayMoney(amount, hidden: hidden);
     final debit = e.type == 'income' || e.type == 'opening_balance'
         ? e.amount
         : e.type == 'transfer'
         ? e.amount
         : 0;
     final impact = e.type == 'transfer'
-        ? '${e.destinationName} −${rupiah(e.amount)}\n${e.sourceName} +${rupiah(e.amount + e.fee)}'
+        ? '${e.destinationName} −${money(e.amount)}\n${e.sourceName} +${money(e.amount + e.fee)}'
         : e.type == 'expense'
-        ? '${e.sourceName} +${rupiah(e.amount)}'
-        : '${e.destinationName} −${rupiah(debit)}';
+        ? '${e.sourceName} +${money(e.amount)}'
+        : '${e.destinationName} −${money(debit)}';
     if (!await confirm(
       context,
       'Batalkan pencatatan?',
@@ -256,14 +310,18 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
     )) {
       return;
     }
+    if (!mounted) return;
     setState(() => busy = true);
     try {
-      await ref.read(appProvider.notifier).mutate(
+      final response = await ref.read(appProvider.notifier).mutate(
         '/transactions/${e.id}/reverse',
         {'reason': 'Dibatalkan oleh pengguna'},
       );
+      if (!mounted) return;
+      final reversal = response['data']?['reversal_transaction_id'];
+      if (reversal is String) setState(() => reversedBy = reversal);
+      message(context, 'Pencatatan dibatalkan.');
       await load();
-      if (mounted) message(context, 'Pencatatan dibatalkan.');
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -273,18 +331,21 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
 
   @override
   Widget build(BuildContext context) {
-    final e = entry, pending = ref.watch(appProvider).pending;
+    final data = ref.watch(appProvider);
+    final e = entry, pending = data.pending;
+    final reversed = e?.status == 'reversed' || reversedBy != null;
+    String money(int amount) => displayMoney(amount, hidden: data.hideBalance);
     return FormFrame(
       title: 'Detail pencatatan',
       busy: busy,
       actions: [
-        if (e != null && e.type != 'reversal' && e.status == 'posted')
+        if (e != null && e.type != 'reversal' && !reversed)
           OutlinedButton(
             onPressed: busy || pending != null ? null : reverse,
             child: const Text('Batalkan pencatatan'),
           ),
         if (e != null &&
-            e.status == 'reversed' &&
+            reversed &&
             ['income', 'expense', 'transfer'].contains(e.type))
           FilledButton(
             onPressed: () => openTransaction(context, draft: e),
@@ -298,12 +359,12 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
             const Center(child: CircularProgressIndicator()),
           if (e != null) ...[
             Text(
-              rupiah(e.amount),
+              money(e.amount),
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 16),
             Text(
-              '${typeLabels[e.type]} · ${e.statusLabel}\n${dateLabel(e.at)}',
+              '${typeLabels[e.type]} · ${reversed ? 'Dibatalkan' : e.statusLabel}\n${dateLabel(e.at)}',
             ),
             if (e.sourceName.isNotEmpty) Text('Dompet asal: ${e.sourceName}'),
             if (e.destinationName.isNotEmpty)
@@ -311,7 +372,7 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
             if (e.categoryName.isNotEmpty) Text('Kategori: ${e.categoryName}'),
             if (e.type == 'transfer')
               Text(
-                'Biaya admin: ${rupiah(e.fee)}\nTotal debit: ${rupiah(e.amount + e.fee)}',
+                'Biaya admin: ${money(e.fee)}\nTotal debit: ${money(e.amount + e.fee)}',
               ),
             if (e.description.isNotEmpty)
               Padding(
@@ -335,7 +396,10 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
               ),
           ],
           if (error != null) ...[
-            Text(error!, style: const TextStyle(color: terracotta)),
+            Text(
+              error!,
+              style: TextStyle(color: context.palette.expense.foreground),
+            ),
             TextButton(onPressed: load, child: const Text('Muat ulang')),
           ],
         ],

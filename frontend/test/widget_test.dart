@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/core/api.dart';
+import 'package:frontend/core/kosi.dart';
 import 'package:frontend/core/state.dart';
 import 'api_test.dart' show MemoryVault, FakeAdapter, response;
 
@@ -27,10 +30,21 @@ void main() {
     expect(find.text('Isi email yang valid'), findsOneWidget);
     expect(find.text('Isi kolom ini'), findsOneWidget);
   });
-  for (final width in [360.0, 1280.0]) {
-    testWidgets('authenticated shell and forms fit at width $width', (
-      tester,
-    ) async {
+  for (final width in [320.0, 360.0, 1280.0]) {
+    testWidgets('authenticated redesign fits at width $width', (tester) async {
+      final mobile = width < 900;
+      final highContrastCase = width == 320;
+      debugDefaultTargetPlatformOverride = mobile
+          ? TargetPlatform.android
+          : TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      if (highContrastCase) {
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+      }
       tester.view.physicalSize = Size(width, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -42,8 +56,20 @@ void main() {
         'refresh_token': 'refresh',
       });
       final dio = Dio(BaseOptions(baseUrl: 'https://test.local'));
-      dio.httpClientAdapter = FakeAdapter(
-        (o) async => switch (o.path) {
+      RequestOptions? committed;
+      dio.httpClientAdapter = FakeAdapter((o) async {
+        if (o.method == 'POST' && o.path == '/transactions') {
+          committed = o;
+          return response({
+            'data': {'id': 'saved'},
+          }, status: 201);
+        }
+        if (committed != null && o.path == '/dashboard/summary') {
+          return response({
+            'error': {'message': 'Ringkasan sementara tidak tersedia'},
+          }, status: 503);
+        }
+        return switch (o.path) {
           '/users/me' => response({
             'data': {
               'id': 'account-a',
@@ -76,6 +102,13 @@ void main() {
                   'is_system': false,
                   'is_archived': false,
                 },
+                {
+                  'id': 'salary',
+                  'name': 'Gaji',
+                  'type': 'income',
+                  'is_system': false,
+                  'is_archived': false,
+                },
               ],
             },
           }),
@@ -97,8 +130,8 @@ void main() {
               'pagination': {'total_pages': 1},
             },
           }),
-        },
-      );
+        };
+      });
       final api = ApiClient(
         baseUrl: dio.options.baseUrl,
         vault: vault,
@@ -111,13 +144,73 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Halo, Gabriel 👋'), findsOneWidget);
+      final greeting = find.text('Halo, Gabriel 👋');
+      expect(greeting, findsOneWidget);
+      expect(
+        Theme.of(tester.element(greeting)).brightness,
+        highContrastCase ? Brightness.dark : Brightness.light,
+      );
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Catat sekarang'));
+      if (highContrastCase) {
+        await tester.tap(find.byTooltip('Samarkan saldo'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rp100.000'), findsNothing);
+        expect(find.text('Rp ••••••'), findsWidgets);
+      }
+      if (mobile) {
+        final open = find.byKey(const ValueKey('quick-income'));
+        await tester.ensureVisible(open);
+        await tester.tap(open);
+      } else {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      }
       await tester.pumpAndSettle();
       expect(find.text('Catat keuangan'), findsOneWidget);
       expect(find.text('Kategori'), findsOneWidget);
+      expect(find.byType(mobile ? BottomSheet : Dialog), findsOneWidget);
+      expect(
+        tester
+            .widget<SegmentedButton<String>>(
+              find.byType(SegmentedButton<String>),
+            )
+            .selected,
+        {mobile ? 'income' : 'expense'},
+      );
       expect(tester.takeException(), isNull);
+
+      if (width == 360) {
+        final amount = find.widgetWithText(TextFormField, 'Nominal');
+        await tester.ensureVisible(amount);
+        await tester.enterText(amount, '10000');
+        final category = find.widgetWithText(
+          DropdownButtonFormField<String>,
+          'Kategori',
+        );
+        await tester.ensureVisible(category);
+        await tester.tap(category);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Gaji').last);
+        await tester.pumpAndSettle();
+        final save = find.widgetWithText(FilledButton, 'Simpan');
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        await tester.tap(save.last);
+        await tester.pumpAndSettle();
+        expect(committed?.headers['Idempotency-Key'], isNotEmpty);
+        expect(committed?.data, containsPair('type', 'income'));
+        expect(find.text('Catat keuangan'), findsNothing);
+        expect(find.text('Pencatatan tersimpan.'), findsOneWidget);
+        expect(find.text('Pembaruan data gagal'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is Kosi && widget.motion == KosiMotion.income,
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      }
       await tester.pumpWidget(const SizedBox());
     });
   }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/kosi.dart';
 import '../../core/state.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -71,19 +73,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(Icons.pets, size: 64, color: terracotta),
+                      const Center(child: Kosi(size: 110)),
                       const SizedBox(height: 24),
                       Text(
                         'KucingKeuangan',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Sedikit dicatat, lebih tenang setiap hari.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 36),
+                      const SizedBox(height: 28),
                       Text(
                         register
                             ? 'Buat akun pribadi'
@@ -163,7 +160,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         const SizedBox(height: 16),
                         Text(
                           error ?? data.error!,
-                          style: const TextStyle(color: terracotta),
+                          style: TextStyle(
+                            color: context.palette.expense.foreground,
+                          ),
                         ),
                       ],
                       if (ref.read(apiProvider).hasSession)

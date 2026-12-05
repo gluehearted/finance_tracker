@@ -1,28 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/kosi.dart';
 import '../../core/models.dart';
 import '../../core/state.dart';
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
-Future<void> openTransaction(BuildContext context, {Entry? draft}) async {
-  final provider = ProviderScope.containerOf(context, listen: false);
-  final account = provider.read(appProvider).profile?['id'];
-  await provider.read(appProvider.notifier).prepareTransaction();
-  if (!context.mounted ||
-      account == null ||
-      account != provider.read(appProvider).profile?['id']) {
-    return;
+Future<void> openTransaction(
+  BuildContext context, {
+  Entry? draft,
+  String initialType = 'expense',
+}) async {
+  final platform = Theme.of(context).platform;
+  final sheet =
+      platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+  Widget form(BuildContext _) =>
+      TransactionForm(draft: draft, initialType: initialType, sheet: sheet);
+  if (sheet) {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      isDismissible: false,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: form,
+    );
+  } else {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: form,
+    );
   }
-  await showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => TransactionForm(draft: draft),
-  );
 }
 
 class TransactionForm extends ConsumerStatefulWidget {
   final Entry? draft;
-  const TransactionForm({super.key, this.draft});
+  final String initialType;
+  final bool sheet;
+  const TransactionForm({
+    super.key,
+    this.draft,
+    this.initialType = 'expense',
+    this.sheet = false,
+  });
   @override
   ConsumerState<TransactionForm> createState() => _TransactionFormState();
 }
@@ -32,14 +54,15 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
   final amount = TextEditingController(),
       fee = TextEditingController(text: '0'),
       note = TextEditingController();
-  String type = 'expense';
+  late String type;
   String? walletId, destinationId, categoryId;
   DateTime at = DateTime.now();
-  bool busy = false;
+  bool busy = false, preparing = true, _confirming = false;
   String? error;
   @override
   void initState() {
     super.initState();
+    type = widget.initialType;
     final data = ref.read(appProvider);
     final active = data.wallets.where((w) => !w.archived).toList();
     if (active.isNotEmpty) {
@@ -57,6 +80,28 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       walletId = draft.sourceId ?? draft.destinationId;
       destinationId = draft.type == 'transfer' ? draft.destinationId : null;
       categoryId = draft.categoryId;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) prepare();
+    });
+  }
+
+  Future<void> prepare({bool force = false}) async {
+    if (force) setState(() => preparing = true);
+    try {
+      await ref.read(appProvider.notifier).prepareTransaction(force: force);
+      if (!mounted) return;
+      if (widget.draft == null && walletId == null) {
+        final active = ref
+            .read(appProvider)
+            .wallets
+            .where((wallet) => !wallet.archived);
+        walletId =
+            active.where((wallet) => wallet.isDefault).firstOrNull?.id ??
+            active.firstOrNull?.id;
+      }
+    } finally {
+      if (mounted) setState(() => preparing = false);
     }
   }
 
@@ -81,27 +126,42 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
       context: context,
       initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
     );
-    if (time != null) {
+    if (time != null && mounted) {
       setState(() => at = fromWib(date, time.hour, time.minute));
     }
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    if (busy || _confirming || !form.currentState!.validate()) return;
     if (at.isAfter(DateTime.now())) {
       setState(() => error = 'Tanggal pencatatan belum terjadi.');
       return;
     }
-    if (!await confirm(
+    final data = ref.read(appProvider);
+    final principal = int.parse(amount.text);
+    final admin = int.tryParse(fee.text) ?? 0;
+    final source = data.wallets
+        .where((wallet) => wallet.id == walletId)
+        .firstOrNull;
+    final destination = data.wallets
+        .where((wallet) => wallet.id == destinationId)
+        .firstOrNull;
+    final impact = type == 'transfer'
+        ? '\n${source?.name ?? 'Dompet asal'} −${rupiah(principal + admin)}'
+              '\n${destination?.name ?? 'Dompet tujuan'} +${rupiah(principal)}'
+              '\nBiaya admin ${rupiah(admin)}'
+        : '\n${source?.name ?? 'Dompet'}';
+    _confirming = true;
+    final accepted = await confirm(
       context,
       widget.draft == null
           ? 'Simpan pencatatan?'
           : 'Konfirmasi pencatatan pengganti',
-      '${typeLabels[type]} ${rupiah(int.parse(amount.text))}${type == 'transfer' ? '\nBiaya admin ${rupiah(int.parse(fee.text))}' : ''}\n${dateLabel(at)}',
+      '${typeLabels[type]} ${rupiah(principal)}$impact\n${dateLabel(at)}',
       action: 'Simpan',
-    )) {
-      return;
-    }
+    );
+    _confirming = false;
+    if (!mounted || !accepted) return;
     setState(() {
       busy = true;
       error = null;
@@ -130,7 +190,11 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           );
       if (mounted) {
         Navigator.pop(context);
-        message(context, 'Pencatatan tersimpan.');
+        message(
+          context,
+          'Pencatatan tersimpan.',
+          motion: KosiMotion.fromType(type),
+        );
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -146,13 +210,16 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     final cats = data.categories
         .where((c) => !c.archived && c.type == type)
         .toList();
-    if (!active.any((w) => w.id == walletId)) walletId = null;
-    if (!active.any((w) => w.id == destinationId) ||
-        destinationId == walletId) {
-      destinationId = null;
+    final colors = context.palette;
+    if (!preparing) {
+      if (!active.any((w) => w.id == walletId)) walletId = null;
+      if (!active.any((w) => w.id == destinationId) ||
+          destinationId == walletId) {
+        destinationId = null;
+      }
+      if (!cats.any((c) => c.id == categoryId)) categoryId = null;
     }
-    if (!cats.any((c) => c.id == categoryId)) categoryId = null;
-    final locked = busy || data.pending != null;
+    final locked = busy || preparing || data.pending != null;
     final principal = int.tryParse(amount.text) ?? 0,
         admin = int.tryParse(fee.text) ?? 0;
     final source = active.where((w) => w.id == walletId).firstOrNull,
@@ -160,18 +227,24 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     return FormFrame(
       title: widget.draft == null ? 'Catat keuangan' : 'Catat ulang',
       busy: busy,
+      sheet: widget.sheet,
       actions: [
         if (data.pending != null)
           FilledButton(
             onPressed: busy
                 ? null
                 : () => perform(context, () async {
+                    final pending = ref.read(appProvider).pending;
                     setState(() => busy = true);
                     try {
                       await ref.read(appProvider.notifier).retryPending();
                       if (context.mounted) {
                         Navigator.pop(context);
-                        message(context, 'Pencatatan terkonfirmasi.');
+                        message(
+                          context,
+                          'Simpanan terkonfirmasi.',
+                          motion: KosiMotion.fromPending(pending),
+                        );
                       }
                     } finally {
                       if (mounted) setState(() => busy = false);
@@ -191,6 +264,22 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (preparing)
+              const LinearProgressIndicator(
+                semanticsLabel: 'Menyiapkan data pencatatan',
+              ),
+            if (data.pending != null)
+              StatusNotice(
+                icon: Icons.schedule,
+                tone: colors.pending,
+                title: 'Simpanan belum terkonfirmasi',
+                detail: 'Coba lagi dengan isian yang sudah tersimpan.',
+                illustration: Kosi(
+                  key: ValueKey(data.pending!.key),
+                  size: 38,
+                  motion: KosiMotion.pending,
+                ),
+              ),
             SegmentedButton<String>(
               showSelectedIcon: false,
               segments: const [
@@ -215,7 +304,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               key: ValueKey(walletId),
-              initialValue: walletId,
+              initialValue: source?.id,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: type == 'transfer' ? 'Dompet asal' : 'Dompet',
@@ -225,7 +314,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     (w) => DropdownMenuItem(
                       value: w.id,
                       child: Text(
-                        '${w.name} · ${rupiah(w.balance)}',
+                        '${w.name} · ${displayMoney(w.balance, hidden: data.hideBalance)}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -238,7 +327,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             if (type == 'transfer') ...[
               DropdownButtonFormField<String>(
                 key: ValueKey(destinationId),
-                initialValue: destinationId,
+                initialValue: destination?.id == source?.id
+                    ? null
+                    : destination?.id,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Dompet tujuan'),
                 items: active
@@ -265,7 +356,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: terracotta.withValues(alpha: .07),
+                  color: colors.transfer.background,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -277,12 +368,21 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Total debit: ${rupiah(principal + admin)}\nDiterima tujuan: ${rupiah(principal)}\nSaldo asal sesudah: ${rupiah((source?.balance ?? 0) - principal - admin)}\nSaldo tujuan sesudah: ${rupiah((destination?.balance ?? 0) + principal)}',
+                      'Total debit: ${rupiah(principal + admin)}'
+                      '\nDiterima tujuan: ${rupiah(principal)}'
+                      '\nSaldo asal sesudah: ${source == null || !data.walletsFresh ? '—' : displayMoney(source.balance - principal - admin, hidden: data.hideBalance)}'
+                      '\nSaldo tujuan sesudah: ${destination == null || !data.walletsFresh ? '—' : displayMoney(destination.balance + principal, hidden: data.hideBalance)}',
+                      style: TextStyle(
+                        color: colors.transfer.foreground,
+                        fontFeatures: tabularFigures,
+                      ),
                     ),
-                    if (source != null && source.balance < principal + admin)
-                      const Text(
+                    if (data.walletsFresh &&
+                        source != null &&
+                        source.balance < principal + admin)
+                      Text(
                         'Saldo asal tidak cukup.',
-                        style: TextStyle(color: terracotta),
+                        style: TextStyle(color: colors.expense.foreground),
                       ),
                   ],
                 ),
@@ -290,7 +390,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             ] else
               DropdownButtonFormField<String>(
                 key: ValueKey(categoryId),
-                initialValue: categoryId,
+                initialValue: cats.any((category) => category.id == categoryId)
+                    ? categoryId
+                    : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Kategori'),
                 items: cats
@@ -319,26 +421,36 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 labelText: 'Catatan (opsional)',
               ),
             ),
-            if (!data.walletsFresh) ...[
-              const Text(
-                'Tidak dapat terhubung. Isian tetap ada selama form terbuka.',
+            if (!preparing && !data.walletsFresh)
+              StatusNotice(
+                icon: Icons.sync_problem,
+                tone: colors.pending,
+                title: 'Saldo perlu diperbarui',
+                detail: 'Isian tetap tersedia selama form terbuka.',
+                action: TextButton(
+                  onPressed: busy ? null : () => prepare(force: true),
+                  child: const Text('Muat ulang saldo'),
+                ),
               ),
-              TextButton(
-                onPressed: () => ref
-                    .read(appProvider.notifier)
-                    .prepareTransaction(force: true),
-                child: const Text('Periksa koneksi'),
-              ),
-            ],
-            if (active.isEmpty)
+            if (!preparing && data.walletsFresh && active.isEmpty)
               const Text('Buat atau aktifkan dompet terlebih dahulu.'),
-            if (data.pending != null)
-              const Text(
-                'Simpanan belum terkonfirmasi. Isian percobaan pertama tersimpan aman; Coba lagi menggunakan key dan isian yang sama.',
-                style: TextStyle(color: terracotta),
+            if (!preparing && type != 'transfer' && cats.isEmpty)
+              StatusNotice(
+                icon: Icons.category_outlined,
+                tone: colors.transfer,
+                title: 'Kategori belum tersedia',
+                detail: 'Segarkan data atau kelola kategori dari Profil.',
+                action: TextButton(
+                  onPressed: busy ? null : () => prepare(force: true),
+                  child: const Text('Muat ulang kategori'),
+                ),
               ),
-            if (error != null)
-              Text(error!, style: const TextStyle(color: terracotta)),
+            if (error != null && data.pending == null)
+              StatusNotice(
+                icon: Icons.error_outline,
+                tone: colors.expense,
+                title: error!,
+              ),
           ],
         ),
       ),
