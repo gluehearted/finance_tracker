@@ -73,35 +73,67 @@ Sebelum migrasi pada database yang sudah berisi data, buat backup dan uji restor
 
 ## 3. Buat dan uji role runtime
 
-Dari root repo, ganti dua placeholder berikut dengan nilai dari Supabase. Perintah pertama menjalankan [ops/runtime-role.sql](../ops/runtime-role.sql) sebagai owner dalam satu transaksi. Skrip ini dipakai sekali per database yang baru disiapkan.
+### 3.1 Ambil nilai koneksi dan tes akun owner
+
+Mulai dari root repo, yaitu folder yang berisi `ops/runtime-role.sql`. Buka **Supabase → Connect → Session pooler** untuk proyek yang sudah dimigrasi. Gunakan nilai **Host** dan **User** dari dialog. User owner berbentuk `postgres.<project-ref>`. [Panduan koneksi Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+Jalankan satu blok di bawah, tempel nilai yang diminta, lalu tekan Enter sebelum lanjut ke blok berikutnya.
 
 ```sh
-pooler_host='<hostname-session-pooler>'
-project_ref='<project-ref>'
-owner_conn="host=$pooler_host port=5432 dbname=postgres user=postgres.$project_ref sslmode=require"
-
-psql "$owner_conn" -W -v ON_ERROR_STOP=1 --single-transaction --file=ops/runtime-role.sql &&
-  psql "$owner_conn" -W
+printf 'Host Session pooler: ' && IFS= read -r pooler_host
 ```
 
-Jalankan perintah `psql` interaktif kedua setelah skrip selesai tanpa error. Di dalam sesi itu, jalankan perintah berikut. `psql` akan meminta password baru khusus role runtime.
+```sh
+printf 'Username owner lengkap dari Session pooler: ' && IFS= read -r owner_user
+```
+
+Di terminal yang sama, susun ulang koneksi dari nilai yang baru dimasukkan, lalu tes akun owner:
+
+```sh
+owner_conn="host=$pooler_host port=5432 dbname=postgres user=$owner_user sslmode=require"
+psql "$owner_conn" -W -v ON_ERROR_STOP=1 \
+  -c "select current_user, current_database(), to_regclass('financial.schema_migrations') as migration_table;"
+```
+
+Masukkan password database proyek saat diminta. Lanjut jika hasilnya menunjukkan user `postgres`, database `postgres`, dan kolom `migration_table` terisi. Jika kolom itu kosong, ulangi verifikasi migrasi di bagian 2 pada proyek yang sama.
+
+Jika pesan error menyebut hostname `<hostname-session-pooler>`, terminal masih menyimpan teks contoh. Isi ulang hostname dari dashboard, lalu jalankan kembali baris `owner_conn=…` agar nilai barunya dipakai oleh `psql`. Opsi `-W` meminta password sebelum koneksi dicoba. [Referensi psql](https://www.postgresql.org/docs/current/app-psql.html)
+
+### 3.2 Buat role dan set password runtime
+
+Setelah koneksi owner terverifikasi, jalankan [ops/runtime-role.sql](../ops/runtime-role.sql) dari root repo. Skrip ini dipakai sekali per database yang baru disiapkan.
+
+```sh
+psql "$owner_conn" -W -v ON_ERROR_STOP=1 --single-transaction --file=ops/runtime-role.sql
+```
+
+Buka sesi interaktif setelah skrip selesai tanpa error. Kedua perintah `psql` di atas memakai password owner saat membuat koneksi.
+
+```sh
+psql "$owner_conn" -W
+```
+
+Di dalam sesi `psql`, jalankan perintah berikut. `\password` meminta password baru khusus role runtime.
 
 ```text
 \password kucingkeuangan_runtime
 \q
 ```
 
-Jika skrip melaporkan role atau policy sudah ada, periksa statusnya di SQL Editor sebelum menjalankan ulang. Bandingkan role, policy, dan grant yang ada dengan `ops/runtime-role.sql`, lalu terapkan bagian yang masih kurang. Gunakan `\password` hanya jika role belum punya password yang bisa dipakai atau kamu sedang merotasinya.
+Jika skrip melaporkan role atau policy sudah ada, periksa statusnya di SQL Editor sebelum menjalankan ulang. Bandingkan role, policy, dan grant yang ada dengan `ops/runtime-role.sql`, lalu terapkan bagian yang masih kurang. Gunakan `\password` jika role belum punya password yang bisa dipakai atau kamu sedang merotasinya.
 
-Uji memakai password **role runtime** dari terminal yang sama:
+### 3.3 Tes koneksi runtime
+
+Dari terminal yang sama, gunakan password **role runtime** yang baru diset:
 
 ```sh
-psql "host=$pooler_host port=5432 dbname=postgres user=kucingkeuangan_runtime.$project_ref sslmode=require" \
+runtime_user="kucingkeuangan_runtime.${owner_user#postgres.}"
+psql "host=$pooler_host port=5432 dbname=postgres user=$runtime_user sslmode=require" \
   -W -v ON_ERROR_STOP=1 \
   -c 'select current_user, count(*) as applied_migrations from financial.schema_migrations;'
 ```
 
-Hasil yang diharapkan adalah `current_user=kucingkeuangan_runtime` dan jumlah migrasi lebih dari nol. Kalau autentikasi gagal, cek password yang baru diset untuk role tersebut. Kalau koneksi berhasil tetapi query mendapat `permission denied`, periksa grant dan policy dari skrip sebelum lanjut.
+Hasil yang diharapkan adalah `current_user=kucingkeuangan_runtime` dan jumlah migrasi lebih dari nol. Kalau autentikasi gagal, cek password role runtime. Kalau koneksi berhasil tetapi query mendapat `permission denied`, periksa grant dan policy dari skrip sebelum lanjut.
 
 Biarkan schema `financial` di luar **Exposed schemas** Supabase Data API. Migrasi mengaktifkan RLS pada tabel aplikasi. Skrip memberi grant dan policy ke role runtime, sedangkan Go membatasi query bisnis ke akun dari sesi aktif. Role runtime dipakai server untuk operasi aplikasi sehari-hari. Migrasi dan perubahan schema memakai owner. [Pengamanan Supabase Data API](https://supabase.com/docs/guides/api/securing-your-api)
 
