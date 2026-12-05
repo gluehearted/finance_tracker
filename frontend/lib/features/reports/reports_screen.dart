@@ -39,7 +39,12 @@ class ReportsScreen extends ConsumerWidget {
               width: 220,
               child: DropdownButtonFormField<String>(
                 key: ValueKey(controller.reportWallet),
-                initialValue: controller.reportWallet,
+                initialValue:
+                    data.wallets.any(
+                      (wallet) => wallet.id == controller.reportWallet,
+                    )
+                    ? controller.reportWallet
+                    : null,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Dompet pengeluaran',
@@ -57,12 +62,12 @@ class ReportsScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 28),
-        if (total == 0)
+        if (data.ready && total == 0)
           const EmptyState(
             'Belum ada pengeluaran',
             'Pengeluaran pada periode pilihan akan tampil di sini.',
           )
-        else ...[
+        else if (data.ready) ...[
           Center(
             child: SizedBox(
               width: 240,

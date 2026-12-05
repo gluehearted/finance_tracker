@@ -154,26 +154,7 @@ func (s *TransactionService) GetTransaction(userID, transactionID string) (*mode
 
 // ListTransactions lists transactions with filters, sorting, and pagination
 func (s *TransactionService) ListTransactions(userID string, filter TransactionFilter) ([]models.Transaction, utils.PaginationData, error) {
-	query := s.db.Model(&models.Transaction{}).Where("user_id = ?", userID)
-
-	if filter.WalletID != nil && *filter.WalletID != "" {
-		query = query.Where("(source_wallet_id = ? OR destination_wallet_id = ?)", *filter.WalletID, *filter.WalletID)
-	}
-	if filter.CategoryID != nil && *filter.CategoryID != "" {
-		query = query.Where("category_id = ?", *filter.CategoryID)
-	}
-	if filter.Type != nil && *filter.Type != "" {
-		query = query.Where("type = ?", *filter.Type)
-	}
-	if filter.Status != nil && *filter.Status != "" {
-		query = query.Where("status = ?", *filter.Status)
-	}
-	if filter.StartDate != nil {
-		query = query.Where("transaction_at >= ?", *filter.StartDate)
-	}
-	if filter.EndDate != nil {
-		query = query.Where("transaction_at < ?", *filter.EndDate)
-	}
+	query := transactionQuery(s.db.Model(&models.Transaction{}), userID, filter)
 
 	var totalItems int64
 	if err := query.Count(&totalItems).Error; err != nil {

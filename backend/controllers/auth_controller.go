@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"financial-tracker-backend/config"
 	"financial-tracker-backend/models"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
@@ -20,7 +19,7 @@ func Register(c *gin.Context) {
 		return
 	}
 
-	authService := services.NewAuthService(config.DB)
+	authService := services.NewAuthService(requestDB(c))
 	user, err := authService.Register(input)
 	if err != nil {
 		if errors.Is(err, services.ErrRegistrationClosed) {
@@ -53,14 +52,14 @@ func Login(c *gin.Context) {
 	userAgent := c.GetHeader("User-Agent")
 	ipAddress := c.ClientIP()
 
-	authService := services.NewAuthService(config.DB)
+	authService := services.NewAuthService(requestDB(c))
 	tokenPair, _, err := authService.Login(input, userAgent, ipAddress)
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidCredentials) {
 			utils.UnauthorizedResponse(c, "Invalid email or password")
 			return
 		}
-		utils.UnauthorizedResponse(c, err.Error())
+		databaseError(c, err)
 		return
 	}
 
@@ -78,10 +77,14 @@ func RefreshToken(c *gin.Context) {
 	userAgent := c.GetHeader("User-Agent")
 	ipAddress := c.ClientIP()
 
-	authService := services.NewAuthService(config.DB)
+	authService := services.NewAuthService(requestDB(c))
 	newPair, err := authService.RefreshToken(input.RefreshToken, userAgent, ipAddress)
 	if err != nil {
-		utils.UnauthorizedResponse(c, err.Error())
+		if errors.Is(err, services.ErrInvalidRefreshToken) {
+			utils.UnauthorizedResponse(c, err.Error())
+			return
+		}
+		databaseError(c, err)
 		return
 	}
 
@@ -96,9 +99,9 @@ func Logout(c *gin.Context) {
 		return
 	}
 
-	authService := services.NewAuthService(config.DB)
+	authService := services.NewAuthService(requestDB(c))
 	if err := authService.Logout(userID.(string), c.GetString("session_id")); err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 

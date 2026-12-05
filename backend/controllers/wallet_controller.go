@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"financial-tracker-backend/config"
 	"financial-tracker-backend/models"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
@@ -23,10 +22,10 @@ func ListWallets(c *gin.Context) {
 
 	includeArchived := c.Query("include_archived") == "true"
 
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	wallets, totalBalance, err := walletService.ListWallets(userID.(string), includeArchived)
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -54,7 +53,7 @@ func CreateWallet(c *gin.Context) {
 	if !ok {
 		return
 	}
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	wallet, err := walletService.CreateWallet(userID.(string), input, key)
 	if err != nil {
 		domainError(c, err)
@@ -74,14 +73,14 @@ func GetWallet(c *gin.Context) {
 
 	walletID := c.Param("id")
 
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	wallet, err := walletService.GetWallet(userID.(string), walletID)
 	if err != nil {
 		if errors.Is(err, services.ErrWalletNotFound) {
 			utils.NotFoundResponse(c, "Wallet not found")
 			return
 		}
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -89,14 +88,14 @@ func GetWallet(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
 
-	txService := services.NewTransactionService(config.DB)
+	txService := services.NewTransactionService(requestDB(c))
 	txs, pagination, err := txService.ListTransactions(userID.(string), services.TransactionFilter{
 		WalletID: &walletID,
 		Page:     page,
 		Limit:    limit,
 	})
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -125,7 +124,7 @@ func UpdateWallet(c *gin.Context) {
 		return
 	}
 
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	wallet, err := walletService.UpdateWallet(userID.(string), walletID, input)
 	if err != nil {
 		domainError(c, err)
@@ -145,7 +144,7 @@ func ArchiveWallet(c *gin.Context) {
 
 	walletID := c.Param("id")
 
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	err := walletService.ArchiveWallet(userID.(string), walletID)
 	if err != nil {
 		domainError(c, err)
@@ -165,7 +164,7 @@ func DeleteWallet(c *gin.Context) {
 
 	walletID := c.Param("id")
 
-	walletService := services.NewWalletService(config.DB)
+	walletService := services.NewWalletService(requestDB(c))
 	err := walletService.DeleteWallet(userID.(string), walletID)
 	if err != nil {
 		domainError(c, err)
@@ -176,7 +175,7 @@ func DeleteWallet(c *gin.Context) {
 }
 
 func RestoreWallet(c *gin.Context) {
-	w, err := services.NewWalletService(config.DB).RestoreWallet(c.GetString("user_id"), c.Param("id"))
+	w, err := services.NewWalletService(requestDB(c)).RestoreWallet(c.GetString("user_id"), c.Param("id"))
 	if err != nil {
 		domainError(c, err)
 		return
@@ -193,7 +192,7 @@ func CorrectOpeningBalance(c *gin.Context) {
 	if !ok {
 		return
 	}
-	w, err := services.NewWalletService(config.DB).CorrectOpeningBalance(c.GetString("user_id"), c.Param("id"), *input.Amount, key)
+	w, err := services.NewWalletService(requestDB(c)).CorrectOpeningBalance(c.GetString("user_id"), c.Param("id"), *input.Amount, key)
 	if err != nil {
 		domainError(c, err)
 		return

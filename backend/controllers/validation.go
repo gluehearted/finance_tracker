@@ -1,13 +1,39 @@
 package controllers
 
 import (
+	"context"
+	"database/sql/driver"
 	"errors"
+	"net"
+	"strings"
+	"time"
+
+	"financial-tracker-backend/config"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"time"
+	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm"
 )
+
+func requestDB(c *gin.Context) *gorm.DB {
+	return config.DB.WithContext(c.Request.Context())
+}
+
+func databaseError(c *gin.Context, err error) {
+	var pgErr *pgconn.PgError
+	var connectionError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, driver.ErrBadConn) ||
+		pgconn.SafeToRetry(err) || errors.As(err, &connectionError) ||
+		(errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "08") ||
+			strings.HasPrefix(pgErr.Code, "57P0") || pgErr.Code == "57014")) {
+		utils.ServiceUnavailableResponse(c)
+		return
+	}
+	utils.InternalErrorResponse(c)
+}
 
 func mutationKey(c *gin.Context) (string, bool) {
 	key := c.GetHeader("Idempotency-Key")
@@ -26,7 +52,7 @@ func domainError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrInvalidInput), errors.Is(err, services.ErrInsufficientBalance), errors.Is(err, services.ErrWalletArchived), errors.Is(err, services.ErrInvalidCategory), errors.Is(err, services.ErrCategoryTypeMismatch), errors.Is(err, services.ErrSameWalletTransfer), errors.Is(err, services.ErrAlreadyReversed), errors.Is(err, services.ErrCannotReverseReversal), errors.Is(err, services.ErrCannotArchiveDefault), errors.Is(err, services.ErrWalletHasBalance), errors.Is(err, services.ErrWalletHasHistory):
 		utils.UnprocessableResponse(c, err.Error(), nil)
 	default:
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 	}
 }
 func queryDates(c *gin.Context) (*time.Time, *time.Time, bool) {

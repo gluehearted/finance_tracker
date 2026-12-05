@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
-	"financial-tracker-backend/config"
 	"financial-tracker-backend/models"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
@@ -32,7 +32,7 @@ func CreateTransaction(c *gin.Context) {
 		return
 	}
 
-	txService := services.NewTransactionService(config.DB)
+	txService := services.NewTransactionService(requestDB(c))
 	transaction, err := txService.CreateTransaction(userID.(string), input, idempotencyKey)
 	if err != nil {
 		domainError(c, err)
@@ -61,7 +61,7 @@ func TransferBetweenWallets(c *gin.Context) {
 		return
 	}
 
-	txService := services.NewTransactionService(config.DB)
+	txService := services.NewTransactionService(requestDB(c))
 	transaction, err := txService.ExecuteTransfer(userID.(string), input, idempotencyKey)
 	if err != nil {
 		domainError(c, err)
@@ -92,7 +92,7 @@ func ReverseTransaction(c *gin.Context) {
 		return
 	}
 
-	txService := services.NewTransactionService(config.DB)
+	txService := services.NewTransactionService(requestDB(c))
 	reversalTx, err := txService.ReverseTransaction(userID.(string), transactionID, input.Reason, idempotencyKey)
 	if err != nil {
 		domainError(c, err)
@@ -115,18 +115,33 @@ func GetTransaction(c *gin.Context) {
 
 	transactionID := c.Param("id")
 
-	txService := services.NewTransactionService(config.DB)
+	txService := services.NewTransactionService(requestDB(c))
 	tx, err := txService.GetTransaction(userID.(string), transactionID)
 	if err != nil {
 		if errors.Is(err, services.ErrTransactionNotFound) {
 			utils.NotFoundResponse(c, "Transaction not found")
 			return
 		}
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
 	utils.SuccessResponse(c, http.StatusOK, "Transaction details retrieved", tx)
+}
+
+// RecentTransactions handles GET /api/v1/transactions/recent.
+func RecentTransactions(c *gin.Context) {
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "5"))
+	if err != nil || limit < 1 || limit > 20 {
+		utils.ValidationErrorResponse(c, "Limit harus antara 1 dan 20")
+		return
+	}
+	items, err := services.NewTransactionService(requestDB(c)).RecentTransactions(c.GetString("user_id"), limit)
+	if err != nil {
+		databaseError(c, err)
+		return
+	}
+	utils.SuccessResponse(c, http.StatusOK, "Recent transactions retrieved", gin.H{"items": items})
 }
 
 // ListTransactions handles GET /api/v1/transactions
@@ -179,10 +194,39 @@ func ListTransactions(c *gin.Context) {
 		return
 	}
 
-	txService := services.NewTransactionService(config.DB)
+	mode, hasMode := c.GetQuery("pagination")
+	token, hasCursor := c.GetQuery("cursor")
+	if mode == "cursor" {
+		_, hasPage := c.GetQuery("page")
+		strictLimit, err := strconv.Atoi(c.DefaultQuery("limit", "20"))
+		if hasPage || (hasCursor && token == "") || err != nil || strictLimit < 1 || strictLimit > 100 ||
+			(filter.SortBy != "" && filter.SortBy != "transaction_at") ||
+			(filter.SortOrder != "" && !strings.EqualFold(filter.SortOrder, "desc")) {
+			utils.ValidationErrorResponse(c, "Opsi pagination cursor tidak valid")
+			return
+		}
+		filter.Page, filter.Limit, filter.SortBy, filter.SortOrder = 0, strictLimit, "", ""
+		result, err := services.NewTransactionService(requestDB(c)).CursorTransactions(userID.(string), filter, token)
+		if errors.Is(err, services.ErrInvalidInput) {
+			utils.ValidationErrorResponse(c, "Cursor tidak valid untuk filter ini")
+			return
+		}
+		if err != nil {
+			databaseError(c, err)
+			return
+		}
+		utils.SuccessResponse(c, http.StatusOK, "Transactions retrieved", result)
+		return
+	}
+	if hasCursor || (hasMode && mode != "offset") {
+		utils.ValidationErrorResponse(c, "Mode pagination tidak valid")
+		return
+	}
+
+	txService := services.NewTransactionService(requestDB(c))
 	transactions, pagination, err := txService.ListTransactions(userID.(string), filter)
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 

@@ -140,6 +140,10 @@ func InternalErrorResponse(c *gin.Context) {
 	ErrorResponse(c, 500, ErrCodeInternal, "Internal server error", nil)
 }
 
+func ServiceUnavailableResponse(c *gin.Context) {
+	ErrorResponse(c, 503, "SERVICE_UNAVAILABLE", "Layanan sementara tidak tersedia", nil)
+}
+
 // CalculatePagination calculates pagination metadata
 func CalculatePagination(page, limit, totalItems int) PaginationData {
 	if page < 1 {

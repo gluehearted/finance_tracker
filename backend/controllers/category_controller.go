@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"financial-tracker-backend/config"
 	"financial-tracker-backend/models"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
@@ -23,10 +22,10 @@ func ListCategories(c *gin.Context) {
 	categoryType := c.Query("type")
 	includeArchived := c.Query("include_archived") == "true"
 
-	catService := services.NewCategoryService(config.DB)
+	catService := services.NewCategoryService(requestDB(c))
 	categories, err := catService.ListCategories(userID.(string), categoryType, includeArchived)
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -49,7 +48,7 @@ func CreateCategory(c *gin.Context) {
 		return
 	}
 
-	catService := services.NewCategoryService(config.DB)
+	catService := services.NewCategoryService(requestDB(c))
 	category, err := catService.CreateCategory(userID.(string), input)
 	if err != nil {
 		if errors.Is(err, services.ErrCategoryExists) {
@@ -74,7 +73,7 @@ func GetCategory(c *gin.Context) {
 	categoryID := c.Param("id")
 
 	var category models.Category
-	if err := config.DB.Where("id = ? AND user_id = ?", categoryID, userID.(string)).First(&category).Error; err != nil {
+	if err := requestDB(c).Where("id = ? AND user_id = ?", categoryID, userID.(string)).First(&category).Error; err != nil {
 		utils.NotFoundResponse(c, "Category not found")
 		return
 	}
@@ -98,7 +97,7 @@ func UpdateCategory(c *gin.Context) {
 		return
 	}
 
-	catService := services.NewCategoryService(config.DB)
+	catService := services.NewCategoryService(requestDB(c))
 	category, err := catService.UpdateCategory(userID.(string), categoryID, input)
 	if err != nil {
 		if errors.Is(err, services.ErrCategoryNotFound) {
@@ -113,7 +112,7 @@ func UpdateCategory(c *gin.Context) {
 			utils.ConflictResponse(c, "Category name already exists for this type", nil)
 			return
 		}
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -130,7 +129,7 @@ func ArchiveCategory(c *gin.Context) {
 
 	categoryID := c.Param("id")
 
-	catService := services.NewCategoryService(config.DB)
+	catService := services.NewCategoryService(requestDB(c))
 	err := catService.ArchiveCategory(userID.(string), categoryID)
 	if err != nil {
 		if errors.Is(err, services.ErrCategoryNotFound) {
@@ -141,7 +140,7 @@ func ArchiveCategory(c *gin.Context) {
 			utils.ForbiddenResponse(c, "Cannot archive system category")
 			return
 		}
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 

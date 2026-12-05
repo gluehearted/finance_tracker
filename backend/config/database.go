@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"financial-tracker-backend/migrations"
@@ -107,6 +108,18 @@ func CloseDatabase() error {
 	return nil
 }
 
+type queryStatsKey struct{}
+
+// QueryStats tracks the SQL statements and time observed by GORM for a request.
+type QueryStats struct {
+	Count atomic.Int64
+	Nanos atomic.Int64
+}
+
+func WithQueryStats(ctx context.Context, stats *QueryStats) context.Context {
+	return context.WithValue(ctx, queryStatsKey{}, stats)
+}
+
 // GORM logger implementation for structured logging
 type gormLogger struct{}
 
@@ -132,9 +145,12 @@ func (l *gormLogger) Error(ctx context.Context, msg string, data ...interface{})
 
 func (l *gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
 	elapsed := time.Since(begin)
-	_, rows := fc()
-	if err != nil {
-		log.Printf("[GORM] query failed duration=%.3fms rows=%d", float64(elapsed.Nanoseconds())/1e6, rows)
+	if stats, ok := ctx.Value(queryStatsKey{}).(*QueryStats); ok {
+		stats.Count.Add(1)
+		stats.Nanos.Add(elapsed.Nanoseconds())
+	}
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		log.Printf("[GORM] query failed duration=%s", elapsed)
 	}
 }
 

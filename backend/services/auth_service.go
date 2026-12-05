@@ -141,7 +141,10 @@ func (s *AuthService) Login(input models.LoginInput, userAgent, ip string) (*uti
 	var user models.User
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("email = ?", strings.ToLower(strings.TrimSpace(input.Email))).First(&user).Error; err != nil {
-			return ErrInvalidCredentials
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrInvalidCredentials
+			}
+			return err
 		}
 		if user.Status != "active" || !utils.CheckPasswordHash(input.Password, user.Password) {
 			return ErrInvalidCredentials
@@ -177,11 +180,17 @@ func (s *AuthService) RefreshToken(raw, userAgent, ip string) (*utils.TokenPair,
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		// Match the global lock order used by password recovery and financial writes.
 		if err := lockAccount(tx, userID); err != nil {
-			return ErrInvalidRefreshToken
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrInvalidRefreshToken
+			}
+			return err
 		}
 		var session models.RefreshSession
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", sessionID, userID).First(&session).Error; err != nil {
-			return ErrInvalidRefreshToken
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrInvalidRefreshToken
+			}
+			return err
 		}
 		if session.RevokedAt != nil || !session.ExpiresAt.After(time.Now()) || session.RefreshTokenHash != utils.HashRefreshToken(raw) {
 			return ErrInvalidRefreshToken

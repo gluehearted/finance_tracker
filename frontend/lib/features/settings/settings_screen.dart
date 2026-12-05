@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -33,8 +32,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (range == null || !mounted) return;
     setState(() => busy = true);
+    Directory? temporary;
     try {
-      final response = await ref
+      final filename =
+          'kucingkeuangan_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.csv';
+      temporary = await Directory.systemTemp.createTemp(
+        'kucingkeuangan-export-',
+      );
+      final download = File('${temporary.path}/$filename');
+      if (!mounted) return;
+      final ResponseBody response = await ref
           .read(apiProvider)
           .request(
             '/users/me/export',
@@ -48,12 +55,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 0,
               ).toIso8601String(),
             },
-            responseType: ResponseType.bytes,
+            responseType: ResponseType.stream,
           );
-      final bytes = Uint8List.fromList((response as List).cast<int>());
-      final filename =
-          'kucingkeuangan_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.csv';
-      final file = XFile.fromData(bytes, mimeType: 'text/csv', name: filename);
+      final sink = download.openWrite();
+      try {
+        await sink.addStream(response.stream);
+      } finally {
+        await sink.close();
+      }
+      if (!mounted) return;
+      final file = XFile(download.path, mimeType: 'text/csv', name: filename);
       if (Platform.isAndroid) {
         await SharePlus.instance.share(
           ShareParams(
@@ -73,12 +84,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ],
         );
-        if (location != null) await file.saveTo(location.path);
+        if (location == null) return;
+        await file.saveTo(location.path);
       }
       if (mounted) message(context, 'Ekspor histori selesai.');
     } catch (e) {
       if (mounted) message(context, e.toString());
     } finally {
+      try {
+        await temporary?.delete(recursive: true);
+      } on FileSystemException {
+        // The system still owns the temporary directory if removal fails.
+      }
       if (mounted) setState(() => busy = false);
     }
   }
@@ -170,10 +187,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.category_outlined),
             title: const Text('Kelola kategori'),
-            onTap: () => showDialog(
-              context: context,
-              builder: (_) => const CategoriesScreen(),
-            ),
+            onTap: () async {
+              await ref.read(appProvider.notifier).loadCategories();
+              if (!context.mounted) return;
+              await showDialog<void>(
+                context: context,
+                builder: (_) => const CategoriesScreen(),
+              );
+            },
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,10 +9,14 @@ import 'models.dart';
 class ApiFailure implements Exception {
   final String message;
   final bool unconfirmed, sessionExpired;
+  final int? status;
+  final Object? details;
   ApiFailure(
     this.message, {
     this.unconfirmed = false,
     this.sessionExpired = false,
+    this.status,
+    this.details,
   });
   @override
   String toString() => message;
@@ -39,7 +44,7 @@ class ApiClient {
   final Vault vault;
   Json? _session;
   int _generation = 0;
-  Future<void>? _refreshing;
+  (int, Future<void>)? _refreshing;
   Future<void> _storageTail = Future.value();
   bool _saving = false;
   Future<T> _io<T>(Future<T> Function() action) {
@@ -104,13 +109,13 @@ class ApiClient {
 
   Future<void> _refresh() async {
     final existing = _refreshing;
-    if (existing != null) return existing;
+    if (existing != null && existing.$1 == _generation) return existing.$2;
     final task = _rotate();
-    _refreshing = task;
+    _refreshing = (_generation, task);
     try {
       await task;
     } finally {
-      if (identical(_refreshing, task)) _refreshing = null;
+      if (identical(_refreshing?.$2, task)) _refreshing = null;
     }
   }
 
@@ -139,6 +144,9 @@ class ApiClient {
       });
       if (generation == _generation) _session = next;
     } on DioException catch (e) {
+      if (generation != _generation) {
+        throw ApiFailure('Sesi telah berubah.', sessionExpired: true);
+      }
       if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
         await clear();
         onSessionExpired?.call();
@@ -180,6 +188,11 @@ class ApiClient {
       return (await send()).data;
     } on DioException catch (e) {
       if (auth && e.response?.statusCode == 401 && _session != null) {
+        final body = e.response?.data;
+        if (body is ResponseBody) await body.stream.listen(null).cancel();
+        if (generation != _generation) {
+          throw ApiFailure('Sesi telah berubah.', sessionExpired: true);
+        }
         if (usedAccess == _session?['access_token']) await _refresh();
         if (generation != _generation) {
           throw ApiFailure('Sesi telah berubah.', sessionExpired: true);
@@ -188,20 +201,38 @@ class ApiClient {
           return (await send()).data;
         } on DioException catch (retry) {
           if (retry.response?.statusCode == 401) {
+            final body = retry.response?.data;
+            if (body is ResponseBody) await body.stream.listen(null).cancel();
+            if (generation != _generation) {
+              throw ApiFailure('Sesi telah berubah.', sessionExpired: true);
+            }
             await clear();
             onSessionExpired?.call();
             throw ApiFailure('Sesi berakhir.', sessionExpired: true);
           }
-          throw _failure(retry);
+          throw await _failure(retry);
         }
       }
-      throw _failure(e);
+      throw await _failure(e);
     }
   }
 
-  ApiFailure _failure(DioException e) {
+  Future<ApiFailure> _failure(DioException e) async {
     final status = e.response?.statusCode;
-    final body = e.response?.data;
+    dynamic body = e.response?.data;
+    if (body is ResponseBody) {
+      final response = body;
+      try {
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response.stream) {
+          if (bytes.length + chunk.length > 65536) break;
+          bytes.add(chunk);
+        }
+        body = jsonDecode(utf8.decode(bytes.takeBytes()));
+      } catch (_) {
+        body = null;
+      }
+    }
     final message = body is Map
         ? (body['error']?['message'] ?? body['message'])?.toString()
         : null;
@@ -210,6 +241,10 @@ class ApiClient {
           message ??
           'Tidak dapat terhubung. Periksa koneksi dan coba lagi.',
       unconfirmed: status == null || status >= 500,
+      status: status,
+      details: body is Map && body['error'] is Map
+          ? body['error']['details']
+          : null,
     );
   }
 
