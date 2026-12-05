@@ -89,7 +89,7 @@ func (s *DashboardService) GetDashboardSummary(userID, period string, start, end
 			Expense int64
 			Fee     int64
 		}
-		if err := tx.Model(&models.Transaction{}).Where("user_id = ? AND status = ? AND transaction_at >= ? AND transaction_at < ?", userID, models.StatusPosted, rng.Start, rng.End).Select("COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) expense, COALESCE(SUM(CASE WHEN type='transfer' THEN admin_fee ELSE 0 END),0) fee").Scan(&sums).Error; err != nil {
+		if err := tx.Model(&models.Transaction{}).Where("user_id = ? AND status = 'posted' AND transaction_at >= ? AND transaction_at < ?", userID, rng.Start, rng.End).Select("COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) expense, COALESCE(SUM(CASE WHEN type='transfer' THEN admin_fee ELSE 0 END),0) fee").Scan(&sums).Error; err != nil {
 			return err
 		}
 		summary.TotalIncome = sums.Income
@@ -110,12 +110,25 @@ func (s *DashboardService) GetCategoryBreakdown(userID, period string, start, en
 	if len(walletIDs) > 0 {
 		walletID = walletIDs[0]
 	}
-	q := s.db.Table("transactions t").Joins("JOIN categories c ON c.user_id=t.user_id AND ((t.type='expense' AND c.id=t.category_id) OR (t.type='transfer' AND c.is_system=true AND c.name='Biaya Admin'))").Where("t.user_id = ? AND t.status = 'posted' AND t.transaction_at >= ? AND t.transaction_at < ? AND (t.type='expense' OR (t.type='transfer' AND t.admin_fee>0))", userID, rng.Start, rng.End)
+	// Aggregate direct expenses and transfer fees before joining category names.
+	// A zero-fee transfer contributes neither an amount nor a count.
+	q := s.db.Table("transactions t").Where(
+		"t.user_id = ? AND t.status = 'posted' AND t.transaction_at >= ? AND t.transaction_at < ? AND (t.type = 'expense' OR (t.type = 'transfer' AND t.admin_fee > 0))",
+		userID, rng.Start, rng.End,
+	)
 	if walletID != "" {
 		q = q.Where("t.source_wallet_id = ?", walletID)
 	}
+	aggregates := q.Select(`
+		t.type, CASE WHEN t.type = 'expense' THEN t.category_id END AS category_id,
+		SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE t.admin_fee END) AS total_amount,
+		COUNT(*) AS transaction_count
+	`).Group("t.type, CASE WHEN t.type = 'expense' THEN t.category_id END")
 	items := []CategoryExpenseItem{}
-	err := q.Select("c.id category_id,c.name category_name,SUM(CASE WHEN t.type='expense' THEN t.amount ELSE t.admin_fee END) total_amount,COUNT(t.id) transaction_count").Group("c.id,c.name").Order("total_amount DESC,c.id").Scan(&items).Error
+	err := s.db.Table("(?) a", aggregates).
+		Joins("JOIN categories c ON c.user_id = ? AND ((a.type = 'expense' AND c.id = a.category_id) OR (a.type = 'transfer' AND c.is_system = true AND c.name = 'Biaya Admin'))", userID).
+		Select("c.id AS category_id, c.name AS category_name, SUM(a.total_amount) AS total_amount, SUM(a.transaction_count) AS transaction_count").
+		Group("c.id, c.name").Order("total_amount DESC, c.id").Scan(&items).Error
 	if err != nil {
 		return nil, err
 	}

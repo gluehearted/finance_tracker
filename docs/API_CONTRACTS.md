@@ -26,12 +26,14 @@ Auth `Authorization: Bearer <access_token>`. Semua query bisnis memakai akun dar
 | POST `/transactions` | `type,amount,wallet_id,category_id,transaction_at?,description?`; type income/expense |
 | POST `/transactions/transfer` | `source_wallet_id,destination_wallet_id,amount,admin_fee?,transaction_at?,description?` |
 | GET `/transactions` | `{items:[...],pagination:{page,limit,total_items,total_pages,has_next,has_prev}}` |
+| GET `/transactions/recent?limit=5` | `{items:[...]}` dengan item ringkas dalam urutan terbaru. Default 5, rentang 1–20. |
+| GET `/transactions?pagination=cursor` | `{items:[...],has_more,next_cursor?}` dengan item ringkas. |
 | GET `/transactions/:id` | Transaction + category, source_wallet, destination_wallet; `reversal_of_transaction_id` atau `reversed_by_transaction_id` bila ada |
 | POST `/transactions/:id/reverse` | `{reason?}` → `{reversal_transaction_id,original_transaction_id}` |
 | GET `/dashboard/summary?period=current_month` | period, total_balance, total_income, total_expense, total_admin_fee, net_cash_flow |
 | GET `/reports/category-breakdown?period=week&wallet_id=...` | `{period,total_expense,expense_by_category:[{category_id,category_name,total_amount,percentage,transaction_count}]}` |
 | GET `/reports/reconciliation` | `{results:[{wallet_id,wallet_name,cached_balance,ledger_balance,difference,is_consistent}]}` |
-| POST `/users/me/export` | `{format:"csv",start_date?,end_date?}` → CSV bytes, UTF-8 BOM, CRLF, tanggal WIB, dua dompet, status, relasi pembatalan. |
+| POST `/users/me/export` | `{format:"csv",start_date?,end_date?}` → CSV, UTF-8 BOM, CRLF, tanggal WIB, dua dompet, status, relasi pembatalan, dan header `X-Record-Count`. Batas file sementara 512 MiB. |
 | GET `/health`, `/ready` | Liveness dan readiness database/migrasi; belum siap → 503 |
 
 `Idempotency-Key` UUID **wajib** untuk POST buat wallet, pemasukan/pengeluaran, transfer, reverse, dan opening-balance. Key berlaku per akun lintas operasi. Hasil commit pertama disimpan; key/payload/operasi sama mengembalikan hasil awal, berbeda → 409. Timestamp opsional dibekukan server saat pertama commit; Flutter mengirim timestamp yang sudah dibekukan sebelum kirim. Metadata biasa tidak memakai antrean retry finansial.
@@ -41,3 +43,10 @@ Transaksi: `type=income|expense|transfer|opening_balance|reversal`, `status=post
 Histori filter: `wallet_id,category_id,type,status,start_date,end_date,page,limit,sort_by,sort_order`. Default terbaru `transaction_at DESC,id DESC`, limit 20 maksimal 100. Laporan/dashboard period `today,week,current_month,last_month,7d,30d,custom`; custom memerlukan dua tanggal. Preset UI memakai hari/minggu mulai Senin/bulan kalender WIB.
 
 Pemasukan/pengeluaran/pokok transfer positif, fee nonnegatif, maksimum input 10¹⁵ rupiah. Saldo kurang, dompet arsip, kategori salah tipe, pembatalan ganda → 422. Kepemilikan silang → 404/422 tanpa membuka data akun lain. Form JSON invalid → 400. Finansial tidak menerima tanggal masa depan. Rentang ekspor dan filter harus menaik.
+
+
+Item ringkas memuat `id,type,status,amount,admin_fee,transaction_at,source_wallet_id,destination_wallet_id,category_id` dan relasi opsional `source_wallet,destination_wallet,category` dengan field `name`. Catatan dan kaitan pembatalan tersedia di detail. Daftar kosong dikirim sebagai `[]`.
+
+Untuk halaman pertama mode cursor, kirim `pagination=cursor` beserta filter. Kirim ulang filter dan `cursor=<next_cursor>` untuk lanjut jika `has_more=true`. Mode ini memakai urutan terbaru saja. Cursor rusak, filter berubah, atau parameter `page` ikut dikirim memberi 400. Mode halaman bernomor mendukung sort alternatif dan total seperti semula.
+
+Sesi tidak valid atau dicabut memberi 401. Kegagalan sementara saat database memvalidasi sesi memberi `503 SERVICE_UNAVAILABLE`. Respons sementara pada mutasi tetap mengikuti alur retry dengan key dan payload sebelumnya.

@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"financial-tracker-backend/config"
 	"financial-tracker-backend/services"
 	"financial-tracker-backend/utils"
 
@@ -44,10 +43,10 @@ func GetDashboardSummary(c *gin.Context) {
 		return
 	}
 
-	dashService := services.NewDashboardService(config.DB)
+	dashService := services.NewDashboardService(requestDB(c))
 	summary, err := dashService.GetDashboardSummary(userID.(string), period, start, end)
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -67,10 +66,10 @@ func GetCategoryBreakdown(c *gin.Context) {
 		return
 	}
 
-	dashService := services.NewDashboardService(config.DB)
+	dashService := services.NewDashboardService(requestDB(c))
 	report, err := dashService.GetCategoryBreakdown(userID.(string), period, start, end, c.Query("wallet_id"))
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 
@@ -85,10 +84,10 @@ func GetReconciliation(c *gin.Context) {
 		return
 	}
 
-	reconcileService := services.NewReconciliationService(config.DB)
+	reconcileService := services.NewReconciliationService(requestDB(c))
 	results, err := reconcileService.ReconcileUserWallets(userID.(string))
 	if err != nil {
-		utils.InternalErrorResponse(c)
+		databaseError(c, err)
 		return
 	}
 

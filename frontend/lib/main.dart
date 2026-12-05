@@ -103,7 +103,6 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
   Timer? timer;
-  int index = 0;
   bool active = true;
   static const labels = ['Beranda', 'Dompet', 'Riwayat', 'Laporan'];
   static const icons = [
@@ -135,14 +134,14 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   void select(int i) {
-    setState(() => index = i);
-    ref.read(appProvider.notifier).refresh(force: true);
+    ref.read(appProvider.notifier).selectTab(AppTab.values[i]);
   }
 
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(appProvider),
         controller = ref.read(appProvider.notifier);
+    final index = data.tab.index;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
@@ -423,7 +422,7 @@ class HomeScreen extends ConsumerWidget {
                 ],
               ),
               Text(
-                money(summary?['total_balance'] ?? 0),
+                summary == null ? '—' : money(summary['total_balance'] ?? 0),
                 style: Theme.of(context).textTheme.headlineLarge?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -452,21 +451,21 @@ class HomeScreen extends ConsumerWidget {
                 metric(
                   context,
                   'Pemasukan',
-                  money(summary?['total_income'] ?? 0),
+                  summary == null ? '—' : money(summary['total_income'] ?? 0),
                   sage,
                   width,
                 ),
                 metric(
                   context,
                   'Pengeluaran',
-                  money(summary?['total_expense'] ?? 0),
+                  summary == null ? '—' : money(summary['total_expense'] ?? 0),
                   terracotta,
                   width,
                 ),
                 metric(
                   context,
                   'Arus kas bersih',
-                  money(summary?['net_cash_flow'] ?? 0),
+                  summary == null ? '—' : money(summary['net_cash_flow'] ?? 0),
                   ink,
                   width,
                 ),
@@ -475,9 +474,10 @@ class HomeScreen extends ConsumerWidget {
           },
         ),
         const SizedBox(height: 12),
-        Text(
-          'Termasuk biaya admin ${money(summary?['total_admin_fee'] ?? 0)}.',
-        ),
+        if (summary != null)
+          Text(
+            'Termasuk biaya admin ${money(summary['total_admin_fee'] ?? 0)}.',
+          ),
         const SectionTitle('Saldo per dompet'),
         ...data.wallets
             .where((w) => !w.archived)
@@ -496,7 +496,10 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
         const SectionTitle('Pencatatan terbaru'),
-        if (data.recent.isEmpty)
+        if (data.ready &&
+            !data.loading &&
+            data.error == null &&
+            data.recent.isEmpty)
           const EmptyState(
             'Mulai dari satu catatan',
             'Catat pemasukan, pengeluaran, atau perpindahan uangmu.',

@@ -1,6 +1,32 @@
 # Rencana optimasi backend KucingKeuangan
 
-Status **rencana implementasi** · 5 Desember 2026. Basis kode audit `331de0d`. Dokumen ini mengikuti kode backend dan frontend yang masih sama pada GitHub `main` saat rencana disusun. Sasaran utama adalah mengurangi pekerjaan yang terjadi setiap 15 detik, mempersingkat waktu konfirmasi di UI, dan menjaga performa saat histori tumbuh.
+Status **diimplementasikan dan diuji lokal** · 5 Desember 2026. Basis kode audit `331de0d`. Optimasi mencakup refresh Beranda, histori, laporan, sesi, dan ekspor. Pengukuran HTTPS, antrean pool staging, serta pengujian Samsung dan macOS dengan akun uji masih diperlukan sebelum rilis produksi.
+
+## Hasil implementasi
+
+- **P0.** Beranda mengambil dompet, ringkasan, dan recent. Riwayat dan Laporan mengambil data sesuai tab. Katalog kategori disimpan per akun dengan masa berlaku satu menit dan invalidasi setelah perubahan lokal. Aplikasi mengonfirmasi mutasi setelah respons server, lalu memperbarui saldo dan tab aktif. Endpoint recent kompatibel dengan daftar lama dan Flutter menangani backend lama yang menangkap `/recent` sebagai ID.
+- **P1.** Riwayat Flutter memakai cursor dengan navigasi berikutnya dan sebelumnya. API lama tetap mendukung halaman bernomor dan sort alternatif. Konteks request diteruskan ke GORM. Autentikasi membedakan gangguan database (503) dan sesi tidak sah (401). Log mencatat template route, status, durasi, bytes, waktu SQL, serta penghitung pool kumulatif.
+- **P2.** Laporan kategori mengagregasi transaksi sebelum join. Migrasi `00005_performance_indexes.up.sql` menambah indeks urutan histori dan partial index untuk transaksi posted.
+- **P3.** Backend menulis CSV per baris ke file sementara berizin privat dan melepas koneksi sebelum mengirim file. Flutter menerima stream ke file sementara sebelum Save atau Share. Batas ekspor 512 MiB. Probe versi tetap menunggu data pool dari dua perangkat sesuai kriteria rencana.
+
+### Pengukuran lokal
+
+Router Gin dengan JWT uji dan PostgreSQL 17.5 tersemat. Fixture audit berisi 10.000 atau 100.000 transaksi akun uji dengan tambahan data akun kedua sebanyak setengahnya, timestamp berulang, dan data kalender 12 bulan. Setiap jalur GET diukur dengan 25 sampel setelah tiga pemanasan. p95 memakai nearest rank. Pengiriman melalui recorder HTTP dalam proses.
+
+| Skenario | 10 ribu, lama → baru | 100 ribu, lama → baru |
+|---|---:|---:|
+| Recent 5 baris, body JSON | 5.266 → 1.942 B | 5.093 → 1.946 B |
+| Beranda, body JSON per polling | 34.202 → 4.708 B | 33.406 → 4.716 B |
+| Beranda, request dan query terlacak | 6 GET / 21 SQL → 3 GET / 7 SQL | 6 GET / 21 SQL → 3 GET / 7 SQL |
+| Histori posisi 90%, p95 offset → cursor | 4,64 → 3,93 ms | 58,16 → 1,18 ms |
+| Laporan 12 bulan, p95 | 14,47 → 5,08 ms | 241,58 → 40,27 ms |
+| Ekspor 12 bulan, sampel heap tertinggi di atas baseline | 13,04 → 3,56 MB | 106,95 → 25,03 MB |
+
+Ekspor lama dan baru menghasilkan SHA-256 identik pada kedua fixture. Ekspor 100 ribu baris menghasilkan 14.292.562 byte. Sampel ekspor diambil satu kali per ukuran dan heap dicatat setiap 5 ms, termasuk recorder dan driver. Angka HTTP di atas tidak memasukkan jaringan. Telemetri staging dipakai untuk menetapkan budget query per jalur dan mengevaluasi pool serta biaya tulis indeks.
+
+### Urutan penerapan
+
+Siapkan database staging lebih dulu, jalankan `go run ./cmd/operator -action migrate` dengan akun operator dan cek `/api/v1/ready`. Blueprint Render memakai `RUN_MIGRATIONS=false`, sehingga migrasi perlu dijalankan sebelum backend baru menerima trafik. Jika tabel sudah besar, prebuild kedua indeks dengan definisi migrasi yang sama memakai `CREATE INDEX CONCURRENTLY` dalam sesi operator di luar transaksi. Periksa definisi dan status valid kedua indeks sebelum menjalankan migrator untuk mencatat versi. Uji kompatibilitas dengan Flutter lama, lalu jalankan integrasi Samsung/macOS sebelum rilis Flutter baru.
 
 ## 1. Baseline dan keputusan
 
@@ -112,4 +138,4 @@ Jika GET dan waktu tunggu pool masih tinggi pada dua perangkat setelah P0, evalu
 | Rilis | Backend additive → staging dengan app lama dan baru → rilis Flutter → verifikasi metrik serta log error. Gunakan HTTPS dan akun uji. Dokumentasi deploy mengikuti [DEPLOYMENT.md](./DEPLOYMENT.md) dan [FRONTEND_WORKFLOW.md](./FRONTEND_WORKFLOW.md). |
 | Rollback | Gunakan adapter lama atau rilis aplikasi sebelumnya jika polling baru bermasalah. Jika laporan baru menunjukkan perbedaan hasil, kembalikan query lama. Indeks tambahan dapat tetap ada selama rollback aplikasi bila tidak mengganggu. Siapkan rollback terpisah untuk SQL dan indeks. Pertahankan riwayat ledger selama rollback. |
 
-Commit implementasi pertama yang direncanakan mencakup **endpoint recent ringkas dan tes kompatibilitas**, lalu commit terpisah untuk **refresh sesuai layar**. Pengukuran deployment yang sebenarnya dilakukan sebelum menetapkan target latensi rilis.
+Bagian di atas menyimpan rencana dan kriteria awal sebagai acuan. Hasil implementasi serta pengukuran lokal tercatat di awal dokumen.

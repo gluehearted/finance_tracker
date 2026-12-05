@@ -19,7 +19,6 @@ class HistoryScreen extends ConsumerWidget {
       bool setWallet = false,
       bool setCategory = false,
       bool setType = false,
-      int page = 1,
     }) {
       controller.setFilters(
         history: HistoryFilter(
@@ -28,7 +27,6 @@ class HistoryScreen extends ConsumerWidget {
           type: setType ? type : filter.type,
           start: filter.start,
           end: filter.end,
-          page: page,
         ),
       );
     }
@@ -61,7 +59,10 @@ class HistoryScreen extends ConsumerWidget {
               width: 190,
               child: DropdownButtonFormField<String>(
                 key: ValueKey(filter.walletId),
-                initialValue: filter.walletId,
+                initialValue:
+                    data.wallets.any((wallet) => wallet.id == filter.walletId)
+                    ? filter.walletId
+                    : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Dompet'),
                 items: [
@@ -77,7 +78,12 @@ class HistoryScreen extends ConsumerWidget {
               width: 210,
               child: DropdownButtonFormField<String>(
                 key: ValueKey(filter.categoryId),
-                initialValue: filter.categoryId,
+                initialValue:
+                    data.categories.any(
+                      (category) => category.id == filter.categoryId,
+                    )
+                    ? filter.categoryId
+                    : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Kategori'),
                 items: [
@@ -134,7 +140,7 @@ class HistoryScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 20),
-        if (data.history.isEmpty)
+        if (data.ready && data.history.isEmpty)
           const EmptyState(
             'Belum ada pencatatan',
             'Coba ubah filter atau catat transaksi pertama.',
@@ -161,16 +167,24 @@ class HistoryScreen extends ConsumerWidget {
           children: [
             IconButton(
               tooltip: 'Halaman sebelumnya',
-              onPressed: filter.page > 1
-                  ? () => update(page: filter.page - 1)
+              onPressed: !data.loading && filter.page > 1
+                  ? () => controller.moveHistory(next: false)
                   : null,
               icon: const Icon(Icons.chevron_left),
             ),
-            Text('Halaman ${filter.page} / ${data.totalPages}'),
+            Text(
+              data.cursorHistory
+                  ? 'Halaman ${filter.page}'
+                  : 'Halaman ${filter.page} / ${data.totalPages}',
+            ),
             IconButton(
               tooltip: 'Halaman berikutnya',
-              onPressed: filter.page < data.totalPages
-                  ? () => update(page: filter.page + 1)
+              onPressed:
+                  !data.loading &&
+                      (data.cursorHistory
+                          ? data.hasMoreHistory
+                          : filter.page < data.totalPages)
+                  ? () => controller.moveHistory(next: true)
                   : null,
               icon: const Icon(Icons.chevron_right),
             ),

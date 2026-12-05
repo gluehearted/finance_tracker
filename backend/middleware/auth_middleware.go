@@ -45,13 +45,23 @@ func AuthMiddleware() gin.HandlerFunc {
 
 		sessionID, _ := claims["sid"].(string)
 		var count int64
-		if config.DB == nil || sessionID == "" {
+		if sessionID == "" {
 			utils.UnauthorizedResponse(c, "Sesi tidak sah")
 			c.Abort()
 			return
 		}
-		err = config.DB.Model(&models.RefreshSession{}).Joins("JOIN users ON users.id = refresh_sessions.user_id").Where("refresh_sessions.id = ? AND refresh_sessions.user_id = ? AND revoked_at IS NULL AND expires_at > ? AND users.status = 'active'", sessionID, userID, time.Now()).Count(&count).Error
-		if err != nil || count != 1 {
+		if config.DB == nil {
+			utils.ServiceUnavailableResponse(c)
+			c.Abort()
+			return
+		}
+		err = config.DB.WithContext(c.Request.Context()).Model(&models.RefreshSession{}).Joins("JOIN users ON users.id = refresh_sessions.user_id").Where("refresh_sessions.id = ? AND refresh_sessions.user_id = ? AND revoked_at IS NULL AND expires_at > ? AND users.status = 'active'", sessionID, userID, time.Now()).Count(&count).Error
+		if err != nil {
+			utils.ServiceUnavailableResponse(c)
+			c.Abort()
+			return
+		}
+		if count != 1 {
 			utils.UnauthorizedResponse(c, "Sesi berakhir, silakan masuk kembali")
 			c.Abort()
 			return

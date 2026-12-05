@@ -427,12 +427,15 @@ func TestAdoptCurrentAutoMigrateSchema(t *testing.T) {
 		if e := migrations.Apply(tx); e != nil {
 			return e
 		}
-		var count int64
-		if e := tx.Table("schema_migrations").Count(&count).Error; e != nil {
+		if e := migrations.Ready(tx); e != nil {
 			return e
 		}
-		if count != 4 {
-			return errors.New("expected all versioned migrations")
+		var count int64
+		if e := tx.Raw("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname IN ('idx_transactions_history_desc', 'idx_transactions_posted_date')").Scan(&count).Error; e != nil {
+			return e
+		}
+		if count != 2 {
+			return errors.New("expected both transaction performance indexes")
 		}
 		return errors.New("rollback-test-schema")
 	})

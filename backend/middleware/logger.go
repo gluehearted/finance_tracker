@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"database/sql"
+	"financial-tracker-backend/config"
 	"log"
 	"net/http"
 	"time"
@@ -23,31 +25,45 @@ func RequestIDMiddleware() gin.HandlerFunc {
 func LoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
-		path := c.Request.URL.Path
+		route := c.FullPath()
+		if route == "" {
+			route = "unmatched"
+		}
 		method := c.Request.Method
 		requestID := utils.GetRequestID(c)
 
-		// Process request
+		queries := &config.QueryStats{}
+		c.Request = c.Request.WithContext(config.WithQueryStats(c.Request.Context(), queries))
 		c.Next()
 
 		// Calculate latency
 		latency := time.Since(start)
 		statusCode := c.Writer.Status()
-		clientIP := c.ClientIP()
 
-		// Log request (redact sensitive headers)
-		log.Printf("[HTTP] %s | %d | %v | %s | %s | %s",
+		// Wait metrics are cumulative for the process, including concurrent requests.
+		var pool sql.DBStats
+		if config.DB != nil {
+			if db, err := config.DB.DB(); err == nil {
+				pool = db.Stats()
+			}
+		}
+		log.Printf("[HTTP] request_id=%q status=%d duration=%s method=%s route=%q response_bytes=%d sql_count=%d sql_duration=%s db_in_use=%d db_wait_count_total=%d db_wait_duration_total=%s",
 			requestID,
 			statusCode,
 			latency,
-			clientIP,
 			method,
-			path,
+			route,
+			max(0, c.Writer.Size()),
+			queries.Count.Load(),
+			time.Duration(queries.Nanos.Load()),
+			pool.InUse,
+			pool.WaitCount,
+			pool.WaitDuration,
 		)
 
 		// Log errors if any
 		if len(c.Errors) > 0 {
-			log.Printf("[HTTP] %s | Errors: %v", requestID, c.Errors.String())
+			log.Printf("[HTTP] request_id=%q handler_errors=%d", requestID, len(c.Errors))
 		}
 	}
 }

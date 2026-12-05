@@ -4,12 +4,21 @@ import '../../core/models.dart';
 import '../../core/state.dart';
 import '../../core/widgets.dart';
 
-Future<void> openTransaction(BuildContext context, {Entry? draft}) =>
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => TransactionForm(draft: draft),
-    );
+Future<void> openTransaction(BuildContext context, {Entry? draft}) async {
+  final provider = ProviderScope.containerOf(context, listen: false);
+  final account = provider.read(appProvider).profile?['id'];
+  await provider.read(appProvider.notifier).prepareTransaction();
+  if (!context.mounted ||
+      account == null ||
+      account != provider.read(appProvider).profile?['id']) {
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => TransactionForm(draft: draft),
+  );
+}
 
 class TransactionForm extends ConsumerStatefulWidget {
   final Entry? draft;
@@ -171,7 +180,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
             child: const Text('Coba lagi'),
           ),
         FilledButton(
-          onPressed: locked || active.isEmpty || !data.online ? null : save,
+          onPressed: locked || active.isEmpty || !data.walletsFresh
+              ? null
+              : save,
           child: Text(busy ? 'Menyimpan…' : 'Simpan'),
         ),
       ],
@@ -308,13 +319,14 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                 labelText: 'Catatan (opsional)',
               ),
             ),
-            if (!data.online) ...[
+            if (!data.walletsFresh) ...[
               const Text(
                 'Tidak dapat terhubung. Isian tetap ada selama form terbuka.',
               ),
               TextButton(
-                onPressed: () =>
-                    ref.read(appProvider.notifier).refresh(force: true),
+                onPressed: () => ref
+                    .read(appProvider.notifier)
+                    .prepareTransaction(force: true),
                 child: const Text('Periksa koneksi'),
               ),
             ],

@@ -20,8 +20,8 @@ func SetupRouter() *gin.Engine {
 	_ = r.SetTrustedProxies(nil)
 
 	// Global middleware stack
-	r.Use(middleware.RecoveryMiddleware())  // Recover from panics
 	r.Use(middleware.LoggerMiddleware())    // Structured logging
+	r.Use(middleware.RecoveryMiddleware())  // Recover from panics
 	r.Use(middleware.RequestIDMiddleware()) // Add request ID
 
 	// Apply body size limit based on config
@@ -83,6 +83,7 @@ func SetupRouter() *gin.Engine {
 				transactions.POST("", controllers.CreateTransaction)
 				transactions.POST("/", controllers.CreateTransaction)
 				transactions.POST("/transfer", controllers.TransferBetweenWallets)
+				transactions.GET("/recent", controllers.RecentTransactions)
 				transactions.GET("/:id", controllers.GetTransaction)
 				transactions.POST("/:id/reverse", controllers.ReverseTransaction)
 			}
