@@ -178,14 +178,15 @@ void main() {
         expect(find.text('Catat keuangan'), findsOneWidget);
         expect(find.text('Kategori'), findsOneWidget);
         expect(find.byType(mobile ? BottomSheet : Dialog), findsOneWidget);
-        expect(
-          tester
-              .widget<SegmentedButton<String>>(
-                find.byType(SegmentedButton<String>),
-              )
-              .selected,
-          {mobile ? 'income' : 'expense'},
-        );
+        if (highContrastCase) {
+          final typeSelector = find.widgetWithText(ChoiceChip, 'Masuk');
+          expect(tester.widget<ChoiceChip>(typeSelector).selected, isTrue);
+        } else {
+          final typeSelector = tester.widget<SegmentedButton<String>>(
+            find.byType(SegmentedButton<String>),
+          );
+          expect(typeSelector.selected, {mobile ? 'income' : 'expense'});
+        }
         expect(tester.takeException(), isNull);
 
         if (width == 360) {

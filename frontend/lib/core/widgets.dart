@@ -103,7 +103,7 @@ class MoneyField extends StatelessWidget {
     decoration: InputDecoration(
       labelText: label,
       prefixText: 'Rp ',
-      helperText: 'Rupiah bulat, tanpa titik atau koma',
+      helperText: 'Rupiah bulat',
     ),
     validator: (v) => moneyValidation(v, zero: zero),
     onChanged: onChanged,

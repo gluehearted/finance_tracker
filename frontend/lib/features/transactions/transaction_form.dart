@@ -203,6 +203,46 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
     }
   }
 
+  Widget typePicker(BuildContext context, {required bool locked}) {
+    const options = [
+      ('expense', 'Keluar'),
+      ('income', 'Masuk'),
+      ('transfer', 'Transfer'),
+    ];
+    void select(String value) => setState(() {
+      type = value;
+      categoryId = null;
+    });
+    if (MediaQuery.sizeOf(context).width <= 360 &&
+        MediaQuery.textScalerOf(context).scale(14) > 18) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final (value, label) in options)
+            ChoiceChip(
+              label: Text(label),
+              selected: value == type,
+              onSelected: locked
+                  ? null
+                  : (selected) {
+                      if (selected) select(value);
+                    },
+            ),
+        ],
+      );
+    }
+    return SegmentedButton<String>(
+      showSelectedIcon: false,
+      segments: [
+        for (final (value, label) in options)
+          ButtonSegment(value: value, label: Text(label)),
+      ],
+      selected: {type},
+      onSelectionChanged: locked ? null : (selected) => select(selected.first),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(appProvider);
@@ -280,21 +320,7 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
                   motion: KosiMotion.pending,
                 ),
               ),
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'expense', label: Text('Keluar')),
-                ButtonSegment(value: 'income', label: Text('Masuk')),
-                ButtonSegment(value: 'transfer', label: Text('Transfer')),
-              ],
-              selected: {type},
-              onSelectionChanged: locked
-                  ? null
-                  : (v) => setState(() {
-                      type = v.first;
-                      categoryId = null;
-                    }),
-            ),
+            typePicker(context, locked: locked),
             const SizedBox(height: 20),
             MoneyField(
               controller: amount,
