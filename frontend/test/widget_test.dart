@@ -167,7 +167,8 @@ void main() {
         if (mobile) {
           final open = find.byKey(const ValueKey('quick-income'));
           await tester.ensureVisible(open);
-          await tester.tap(open);
+          await tester.pumpAndSettle();
+          await tester.tap(open.hitTestable());
         } else {
           await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
           await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
