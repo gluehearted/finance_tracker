@@ -1,13 +1,13 @@
 # KucingKeuangan · Design
 
-Spesifikasi redesign untuk Android dan macOS. Basis implementasi Git `331de0d`, 5 Desember 2026. Nama maskot **Kosi**. Dokumen ini menetapkan desain yang akan diimplementasikan. Demo gerak Kosi berjalan sendiri di browser dengan skenario simulasi.
+Spesifikasi redesign untuk Android dan macOS. Basis integrasi Git `61bea20` di `main`, 5 Desember 2026. Commit performa `e1c15b3` sudah masuk lewat PR #4. Nama maskot **Kosi**. Dokumen ini menetapkan desain yang akan diimplementasikan. Demo gerak Kosi berjalan sendiri di browser dengan skenario simulasi.
 
 ## 1. Tujuan dan batas perubahan
 
 - Di Samsung Galaxy S20 FE, pengguna bisa membaca saldo dan membuka pencatatan yang sesuai dari Beranda dengan satu sentuhan.
 - Gunakan navy untuk struktur, teal untuk aksi utama dan pemasukan, coral untuk pengeluaran, serta gold untuk **+ Catat**, peringatan, dan koin Kosi.
 - Tempatkan seluruh fitur yang tersedia saat ini di navigasi baru. Pakai ulang validasi, callback, model, penyimpanan aman, serta alur request yang sudah ada.
-- Ruang perubahan implementasi adalah presentasi dan aset Flutter. Go, skema dan migrasi PostgreSQL, kontrak REST `/api/v1`, aturan pembukuan, mekanisme login, penyimpanan sesi, dan alur sinkronisasi memakai implementasi yang ada.
+- Ruang implementasi redesign mencakup presentasi, aset Flutter, dan pengikatan state ke layar. Gunakan kontrak REST `/api/v1`, aturan ledger, penyimpanan sesi, dan mekanisme sinkronisasi dari basis tersebut.
 - Target utama rilis visual pertama adalah Android. macOS mengadopsi token visual yang sama dan menggunakan shell desktop serta shortcut ⌘N yang ada. Light mode masuk tahap pertama. Dark mode masuk tahap berikutnya setelah semua layar dan status memiliki pemetaan lengkap.
 
 ## 2. System design
@@ -29,9 +29,9 @@ flowchart TD
 | Komponen | Pemilik tanggung jawab | Implikasi desain |
 |---|---|---|
 | Shell dan layar Flutter | `frontend/lib/main.dart` dan `frontend/lib/features/` | Nav, layout, modal, salinan UI, dan visual Kosi menjadi perubahan utama. Navigasi mobile dan lebar mengakses fitur yang sama. |
-| State dan format | `core/state.dart`, `core/models.dart`, `core/widgets.dart` | `AppData` berisi profil, ringkasan, laporan, histori, dompet, kategori, timestamp sync, penyamaran, dan pending. Pakai format IDR dan WIB yang ada. |
+| State dan format | `core/state.dart`, `core/models.dart`, `core/widgets.dart` | `AppData` membawa tab aktif, snapshot, `ready`, `loading`, `syncedAt`, `walletsFresh`, dan pending. `AppController` menjaga katalog, filter, cursor, serta deduplikasi. Pakai format IDR dan WIB yang ada. |
 | Transport dan sesi | `core/api.dart` | `ApiClient` menangani token Bearer, refresh sesi bersama, secure storage, error, deduplikasi pengiriman klien, dan retry payload yang dibekukan. UI melanjutkan percobaan lewat `retryPending()`. |
-| API Go | `backend/routes`, `controllers`, dan `middleware` | Auth menetapkan akun dari sesi aktif. Resource UUID, request ID, status/error, dan otorisasi tetap mengikuti kontrak. |
+| API Go | `backend/routes`, `controllers`, dan `middleware` | Auth menetapkan akun dari sesi aktif. `401` menandai autentikasi gagal. `503 SERVICE_UNAVAILABLE` untuk gangguan sementara saat validasi sesi memberi jalur coba lagi dengan sesi yang sama. |
 | Domain dan data | `backend/services`, `models`, dan migrasi SQL | Service dan transaksi database mengatur validasi serta ledger. Saldo, ringkasan, dan histori dari API adalah sumber data aplikasi. |
 | Hosting | `render.yaml`, `docs/DEPLOYMENT.md`, `ops/` | Konfigurasi repo mendokumentasikan Go di Render dan PostgreSQL di Supabase. Kedua perangkat memakai URL API yang sama. Konfigurasi ini menggambarkan topologi repo. Status layanan live memerlukan verifikasi terpisah. |
 
@@ -71,9 +71,12 @@ sequenceDiagram
   alt Respons commit diterima
     D-->>G: Hasil transaksi atau receipt
     G-->>C: Respons sukses
-    C->>G: Refresh ringkasan, dompet, laporan, dan histori
-    C-->>U: Hasil simpan dan status refresh
+    C-->>U: Hasil simpan terkonfirmasi
     U->>U: Feedback sukses sekali sesuai jenis
+    opt Penyegaran latar
+      C->>G: Muat ulang data tab aktif
+      C-->>U: Snapshot terbaru atau status penyegaran gagal
+    end
   else Timeout atau kegagalan ambigu
     C-->>U: Simpanan belum terkonfirmasi
     U->>C: Coba lagi melalui retryPending
@@ -86,16 +89,30 @@ sequenceDiagram
 
 | Keadaan | Data yang dipakai | Tampilan |
 |---|---|---|
-| Pertama dibuka | `booting` dan hasil refresh pertama | Skeleton tetap pada area saldo, atau layar masuk jika sesi kosong. Tampilkan Rp0 setelah server benar-benar mengembalikan saldo nol. |
-| Memperbarui data | `loading` dengan snapshot lama | Pertahankan konten, scroll, dan filter. Tampilkan indikator kecil. |
+| Pertama dibuka | `booting`, `ready`, dan snapshot yang tersedia | Tampilkan layar masuk bila sesi kosong. Saat tab pertama dimuat, beri skeleton atau placeholder tetap untuk bagian yang menunggu. Tampilkan Rp0 setelah respons mengonfirmasi saldo nol. |
+| Memperbarui data | `loading` dengan snapshot sebelumnya | Pertahankan konten dan posisi scroll saat polling. Perubahan filter atau perpindahan halaman Riwayat menampilkan placeholder untuk hasil pilihan baru. |
 | Simpan sedang diproses | Status form dan pengunci `ApiClient` | **Menyimpan…**, satu tindakan, tombol dan payload terkunci. |
 | Commit terkonfirmasi | Hasil sukses `AppController.mutate()` pada akun aktif | Feedback Kosi untuk tiga jenis transaksi utama. Jika refresh gagal, tampilkan **Tersimpan** bersama status **Data terakhir diperbarui …**. |
 | Hasil belum terkonfirmasi | Pending yang dimiliki akun aktif | Pesan pending, **Coba lagi**, isian asli tetap terkunci. Setelah restart, pulihkan bila sesi akun masih dapat digunakan. |
 | Gagal definitif | Error API tanpa pending | Tampilkan pesan untuk ditindaklanjuti. Pertahankan input pada form yang masih aktif. |
-| Refresh gagal | `online=false`, `syncedAt` terakhir jika ada | Bedakan snapshot lama dari data baru. Aksi finansial baru mengikuti pengunci offline yang sudah berlaku. |
+| Refresh gagal | Error bagian aktif, `syncedAt` data utama tab, dan `walletsFresh` | Pertahankan snapshot yang sudah ada dengan waktu pembaruan terakhir. Tawarkan **Muat ulang**. Form Catat mengikuti kesiapan saldo dompet. Jika saldo perlu disegarkan, tampilkan status dan aksi coba lagi pada form. |
 | Sesi berakhir/keluar | `AppController.expire/logout` dan `ApiClient.clear()` | Kembali ke login dan lepas tampilan akun lama. Jika ada percobaan yang tidak bisa dikonfirmasi setelah sesi dibersihkan, minta periksa Riwayat saat masuk kembali sebelum mencatat ulang. |
 
-Sinkronisasi memakai polling **15 detik ketika aplikasi aktif** dan refresh saat resume, pindah layar, tindakan manual, dan setelah mutasi. `AppController` menggabungkan fetch yang berjalan dan memeriksa akun/filter sebelum menerapkan hasil sukses. Mac dan Samsung membaca perubahan dari backend yang sama. Kosi dipicu hasil tindakan pengguna saat ini. Refresh, login kembali, perubahan filter, dan transaksi yang masuk dari perangkat lain tidak memicu efek sukses.
+`AppController.mutate()` mengonfirmasi simpan setelah menerima respons server dan memperbarui tab aktif secara asinkron. Snapshot saldo bisa masih lama selama penyegaran. Jika penyegaran gagal setelah commit, tampilkan **Tersimpan** dan status pembaruan saldo secara terpisah. Gunakan satu efek Kosi untuk hasil tindakan lokal yang terkonfirmasi, termasuk retry yang berhasil. Polling, buka tab, login, dan perubahan dari perangkat lain hanya memperbarui data.
+
+### 2.4 Pemuatan data per tab
+
+Polling berjalan setiap **15 detik** saat aplikasi aktif. `AppController` menggabungkan request yang sama dan memeriksa generasi akun serta filter sebelum menerapkan hasil atau error. `syncedAt` mengikuti snapshot utama tab aktif. Pada Beranda, timestamp ini berasal dari ringkasan.
+
+| Permukaan | Pemuatan normal | Implikasi desain |
+|---|---|---|
+| Beranda | Dompet, ringkasan periode, dan lima transaksi terbaru | Siklus Beranda hangat memakai tiga GET. Gunakan snapshot yang sudah tersedia saat bagian lain menyusul. |
+| Dompet | Daftar dompet, termasuk arsip | Pembaruan saldo memakai daftar yang sama. Buka rincian sesuai aksi pengguna. |
+| Riwayat | Satu halaman transaksi dengan filter aktif. Dompet dan kategori dimuat jika katalog kosong atau usang. | Gunakan `has_more` untuk tombol berikutnya dan tumpukan cursor untuk kembali. Perubahan filter, refresh manual, dan resume mengembalikan halaman ke awal. Polling biasa menyegarkan halaman aktif. |
+| Laporan | Breakdown kategori sesuai periode dan dompet. Katalog dompet diambil bila perlu. | Menampilkan hasil filter saat ini dan status memuat atau gagal setempat. |
+| Catat dan kategori | Katalog kategori per akun berlaku satu menit. Catat juga menyegarkan dompet bila snapshot belum siap atau berusia ≥15 detik. | Buka Catat melalui `prepareTransaction()`. Beri status memuat bila data form belum siap. Perubahan kategori lokal menginvalidasi katalog dan tampilan yang memakainya. |
+
+Pergantian akun membersihkan snapshot dan cursor. Refresh manual serta resume menyegarkan tab aktif dan katalog pendukung. Setelah mutasi finansial terkonfirmasi, data terdampak diinvalidasi dan tab aktif disegarkan. Bagian di tab lain dimuat saat dibuka. Kedua perangkat membaca data dari API yang sama.
 
 ## 3. Pemetaan fitur dan kontrak
 
@@ -104,14 +121,16 @@ Endpoint pada tabel relatif terhadap `/api/v1`. Fungsi existing disebut agar pem
 | Area | Kemampuan dan lokasi setelah redesign | Integrasi yang dipakai |
 |---|---|---|
 | Akun | Login, daftar dengan undangan, pemulihan sesi, dan keluar dari perangkat ini. Pengelolaan nama di Profil. | `AuthScreen`, `AppController.login/restore/logout`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, GET/PATCH `/users/me`. Pemulihan operator tetap jalur ops. |
-| Beranda | Saldo aktif, rincian per dompet, periode, pemasukan, pengeluaran, biaya admin, arus kas bersih, dan lima pencatatan terbaru. | `AppData.summary/wallets/recent`, GET `/dashboard/summary`, `/wallets?include_archived=true`, `/transactions?limit=5`. |
-| Catat | Pemasukan dan pengeluaran dengan nominal, dompet, kategori, waktu, dan catatan. Transfer dengan asal, tujuan, biaya, catatan, waktu, dan pratinjau dampak saldo. | `openTransaction`, `TransactionForm`, `AppController.mutate`, POST `/transactions` dan `/transactions/transfer`. |
+| Beranda | Saldo aktif, rincian per dompet, periode, pemasukan, pengeluaran, biaya admin, arus kas bersih, dan lima pencatatan terbaru. | `AppData.summary/wallets/recent`, GET `/dashboard/summary`, `/wallets?include_archived=true`, dan `/transactions/recent?limit=5`. Backend lama memakai fallback yang sudah ada di `AppController` saat route belum tersedia. |
+| Catat | Pemasukan dan pengeluaran dengan nominal, dompet, kategori, waktu, dan catatan. Transfer dengan asal, tujuan, biaya, catatan, waktu, dan pratinjau dampak saldo. | `openTransaction`, `prepareTransaction`, `TransactionForm`, `AppController.mutate`, POST `/transactions` dan `/transactions/transfer`. |
 | Dompet | Tambah, ubah, jadikan utama, arsipkan, aktifkan kembali, hapus permanen bila memenuhi syarat, dan koreksi saldo awal. Pisahkan daftar aktif dan arsip. | `WalletsScreen`, `WalletForm`, `OpeningBalanceForm`, GET/POST `/wallets`, PATCH/DELETE `/wallets/:id`, POST `/wallets/:id/{archive,restore,opening-balance}`. GET `/wallets/:id` tetap tersedia sebagai kontrak backend. |
-| Riwayat | Filter jenis/dompet/kategori/tanggal, pagination, detail, status, biaya, tautan pembalikan, batalkan, dan catat ulang. | `HistoryScreen`, `TransactionDetail`, `HistoryFilter`, GET `/transactions`, GET `/transactions/:id`, POST `/transactions/:id/reverse`. Pertahankan filter yang sudah ada di UI. |
-| Laporan | Pilih periode dan dompet pengeluaran. Donat dan daftar kategori berisi nominal, persentase, dan jumlah pencatatan. | `ReportsScreen`, `PeriodPicker`, `AppController.setFilters`, GET `/reports/category-breakdown`. Laporan berfilter dompet memakai total dari respons laporan. |
+| Riwayat | Filter jenis/dompet/kategori/tanggal, navigasi berikutnya dan sebelumnya, detail, biaya, status, pembatalan, dan catat ulang. | `HistoryScreen`, `TransactionDetail`, `HistoryFilter`, GET `/transactions?pagination=cursor`, GET `/transactions/:id`, dan POST `/transactions/:id/reverse`. Mode lama membaca metadata halaman bernomor saat responsnya memakai format legacy. |
+| Laporan | Pilih periode dan dompet pengeluaran. Donat dan daftar kategori berisi nominal, persentase, dan jumlah pencatatan. | `ReportsScreen`, `PeriodPicker`, `AppController.setFilters`, GET `/reports/category-breakdown`. Laporan berfilter dompet memakai total dari respons laporan. Pengeluaran dan biaya transfer dikaitkan ke dompet asal. |
 | Profil dan kategori | Ubah nama, samarkan saldo perangkat, buat/ubah/arsip kategori, cek status sinkronisasi, keluar. | `SettingsScreen`, `CategoriesScreen`, GET/POST `/categories`, PATCH `/categories/:id`, POST `/categories/:id/archive`, `toggleHidden()`, PATCH `/users/me`. GET `/categories/:id` tersedia sebagai kontrak backend. |
-| Ekspor | Pilih rentang tanggal WIB. Bagikan/simpan lewat sistem Android dan pemilih file macOS. | `SettingsScreen`, POST `/users/me/export`, respons bytes CSV, `SharePlus` dan `file_selector`. |
+| Ekspor | Pilih rentang tanggal WIB, tampilkan **Menyiapkan CSV…**, lalu buka Share di Android atau Save di macOS. Biarkan pengguna memilih rentang lebih pendek jika ekspor melampaui batas 512 MiB. | `SettingsScreen`, POST `/users/me/export`, `ResponseType.stream` ke file sementara, `SharePlus` dan `file_selector`. Bersihkan file sementara setelah alur selesai. |
 | Operasi | Health, readiness, rekonsiliasi, migrasi, backup dan restore. | GET `/health`, `/ready`, `/reports/reconciliation`, perintah operator dan `ops/`. Dokumentasi operasional mengikuti repo. |
+
+Item ringkas Beranda dan Riwayat memuat nominal, biaya, waktu, status, serta ID dan nama relasi yang dibutuhkan daftar. Satu ketukan memuat detail lengkap untuk catatan, tautan pembalikan, dan **Catat ulang**. Cursor hanya berlaku untuk kombinasi filter dan urutan terbaru yang memintanya. Ada halaman berikutnya bila `has_more=true`; angka halaman boleh ditampilkan sebagai posisi lokal ketika total halaman tidak tersedia.
 
 Receipt diperlukan oleh POST buat dompet, transaksi, transfer, pembatalan, dan koreksi saldo awal. Jalur `metadata()` untuk pembaruan profil, kategori, serta aksi pengelolaan dompet yang memang sudah menggunakannya. Kemampuan yang hanya tercantum di PRD lama atau hanya tersedia lewat API, seperti impor CSV, recurring, lampiran, dan offline penuh, berada di luar alur UI rilis redesign ini.
 
@@ -159,9 +178,9 @@ Gunakan `+Rp…` dengan label **Pemasukan** dan `−Rp…` dengan label **Pengel
 | Beranda | Header Profil → kartu saldo dengan tombol samarkan → aksi cepat tiga jenis → ringkasan periode → saldo per dompet dan pencatatan terbaru. Kosi di sudut kartu dengan ruang aman dari nominal. Saat lebar terbatas atau teks diperbesar, pindahkan maskot ke posisi yang tidak mengganggu angka. |
 | Catat | Jenis → nominal → dompet dan kategori, atau pasangan asal/tujuan → rincian biaya/waktu/catatan → tinjau → simpan. Keyboard numerik, validasi inline, dan fokus ke field yang perlu dibetulkan. |
 | Dompet | Baris ikonik per tipe, nominal, label utama/arsip, dan menu tindakan. Konfirmasi operasi sensitif menampilkan nama dompet, dampak, dan tombol tindakan eksplisit. |
-| Riwayat | Ringkasan filter aktif → filter → daftar per tanggal → pagination. Detail mencantumkan hubungan pembalikan sesuai data. Tampilkan keadaan kosong sesuai filter. |
+| Riwayat | Ringkasan filter → daftar per tanggal → **Sebelumnya** dan **Berikutnya**. Tampilkan keadaan kosong setelah respons sukses. Buka catatan dan hubungan pembalikan dari detail. |
 | Laporan | Periode dan dompet → total kategori → grafik donat dan daftar → keterangan fee, transfer, dan saldo awal. Tampilkan arus kas sebagai ringkasan global Beranda agar konteks filter dompet tetap jelas. |
-| Profil | Nama dan alias → privasi tampilan → kategori → CSV → status sinkronisasi → keluar perangkat. Saat saldo disamarkan, nominal yang sudah dilindungi tetap tersamar termasuk label semantik. |
+| Profil | Nama dan alias → privasi tampilan → kategori → CSV → status sinkronisasi → keluar perangkat. Saat saldo disamarkan, nominal yang dilindungi ikut tersamar di label semantik. Ekspor menunggu file siap sebelum menampilkan dialog sistem. |
 
 Di mobile, empat destinasi tetap Beranda, Dompet, Riwayat, dan Laporan. **+ Catat** adalah tindakan modal di tengah, sehingga tidak mengubah tab aktif. Tombol profil tetap mudah ditemukan. Saat dialog ditutup, kembalikan fokus ke pemicu yang sesuai. Satu komponen status untuk memuat, kosong, gagal, dan pending mengurangi perbedaan pesan antarlayar.
 
@@ -184,9 +203,9 @@ Setiap klip adalah feedback sekali jalan. Ikuti preferensi pengurangan gerak di 
 | Tahap | Deliverable | Kriteria masuk tahap berikutnya |
 |---|---|---|
 | 0 · Spesifikasi dan motion | Dokumen ini, roadmap, dan lima klip Kosi dalam demo mandiri. | Palet, urutan layar, keterjangkauan fungsi, dan gerak bisa ditinjau. Demo tidak memakai akun atau API. |
-| 1 · Foundation | Token warna/tipe/jarak, komponen saldo/nominal/status, shell Android, Beranda, dan akses ke semua fitur lama. | Saldo benar, halaman lama tetap dapat dijangkau, layout sempit dan lebar bekerja, ⌘N masih membuka Catat. |
-| 2 · Catat dan Kosi | Sheet mobile, review transfer, pemetaan status, empat feedback utama dan pending cue. Desktop menggunakan dialog. | Pemasukan, pengeluaran, transfer, retry, dan pembatalan mengikuti alur existing. Berhasil hanya setelah commit terkonfirmasi. |
-| 3 · Layar pendukung | Dompet, Riwayat, Laporan, Profil, Kategori, ekspor. | Semua aksi lama terjangkau. Saldo awal, fee, pagination, filter, status, dan CSV cocok dengan data backend. |
+| 1 · Foundation | Token warna/tipe/jarak, komponen saldo/nominal/status, shell Android, Beranda, dan akses ke semua fitur lama. | Saldo benar, fitur dapat dijangkau, layout sempit dan lebar bekerja, ⌘N membuka Catat, dan trace Beranda hangat mencatat tiga GET. |
+| 2 · Catat dan Kosi | Sheet mobile, review transfer, pemetaan status, empat feedback utama dan pending cue. Desktop menggunakan dialog. | Sukses ditampilkan ketika commit terkonfirmasi, termasuk ketika penyegaran tertunda atau gagal. Retry mengirim key dan payload yang sama. |
+| 3 · Layar pendukung | Dompet, Riwayat, Laporan, Profil, Kategori, ekspor. | Semua aksi lama terjangkau. Saldo awal, fee, cursor, filter, status, dan ekspor CSV bertahap sesuai data backend. |
 | 4 · Polesan dan verifikasi | Dark mode konsisten, aksesibilitas, performa, pengujian perangkat. | Satu rangkaian regresi selesai pada build Flutter dan perangkat target dengan akun uji. Penghalusan rig bisa dilakukan setelah versi gerak awal stabil. |
 
 | Skenario uji | Hasil yang diharapkan |
@@ -195,14 +214,16 @@ Setiap klip adalah feedback sekali jalan. Ikuti preferensi pengurangan gerak di 
 | Pencatatan dan fee | Pemasukan/pengeluaran mengubah saldo dan ringkasan dengan benar. Transfer tanpa fee tidak mengubah total saldo aktif. Transfer dengan fee mengurangi total sebesar fee. |
 | Koreksi Tunai | Uji saldo awal lama, saldo awal pengganti nol/non-nol, dan transaksi lanjutan. Setelah konfirmasi, saldo kini mengikuti delta backend dan pemasukan periode konsisten. |
 | Retry dan konkurensi | Double tap, koneksi putus, pending setelah restart, penolakan validasi, dan commit diikuti refresh gagal. Satu operasi finansial terkonfirmasi, draf tetap sesuai status, tanpa animasi duplikat. |
-| Histori dan laporan | Filter/pagination dan tanggal WIB di batas hari/bulan. Status pembatalan, link detail, biaya, arus kas, dan laporan per dompet sesuai respons masing-masing. |
-| Profil, kategori, dan ekspor | Privasi saldo, rename, kategori arsip, share sheet Android, simpan CSV macOS, dan keluar. |
+| Permintaan data | Beranda hangat hanya meminta dompet, ringkasan, dan recent. Laporan dan Riwayat mengambil data saat tab aktif. Respons sukses maupun error dari filter atau akun lama diabaikan. |
+| Histori dan laporan | Uji cursor berikutnya/sebelumnya dan transaksi dengan timestamp sama. Perubahan filter dan refresh manual kembali ke awal. Buka detail lengkap dari daftar ringkas. Cocokkan tanggal WIB, pembatalan, biaya, arus kas, dan laporan per dompet. |
+| Sesi dan gangguan sementara | `503` pada refresh mempertahankan sesi dan memberi jalur coba lagi. Sesi tidak sah mengikuti refresh token atau login ulang. |
+| Profil, kategori, dan ekspor | Privasi saldo, rename, kategori arsip, invalidasi katalog, share sheet Android, simpan atau batal Save di macOS, serta ekspor besar atau gagal. |
 | Aksesibilitas dan ukuran | TalkBack/VoiceOver, reduced motion, keyboard, skala teks besar, angka panjang, fokus, dan layout 320–390 dp serta macOS ≥900 dp. |
 
-Jalankan `flutter analyze`, `flutter test`, dan `frontend/integration_test/prd_flow_test.dart` pada lingkungan uji yang sudah disiapkan. Jalur GUI lintas perangkat membutuhkan akun uji dan backend uji. Gunakan hasil audit implementasi repo sebagai baseline historis. Dokumen dan demo ini adalah rancangan sebelum perubahan Flutter.
+Jalankan `flutter analyze`, `flutter test`, dan `frontend/integration_test/prd_flow_test.dart` pada lingkungan uji yang sudah disiapkan. Jalur GUI lintas perangkat membutuhkan akun uji dan backend uji. Gunakan staging yang sudah menjalankan migrasi indeks `00005` dan mengembalikan status 200 dari `/api/v1/ready`. Tetapkan trace request dan hasil pengujian PR #4 sebagai baseline. Angka performa dari fixture lokal dipakai untuk membandingkan perubahan, sedangkan latensi HTTPS dan sinkronisasi Samsung/macOS diverifikasi di staging.
 
 ### Rujukan proyek
 
-[Rencana optimasi backend](./BACKEND_PERFORMANCE_PLAN.md) memuat hasil benchmark, urutan perubahan API dan refresh, serta kriteria uji sebelum rollout.
+[Rencana optimasi backend](./BACKEND_PERFORMANCE_PLAN.md) memuat hasil benchmark dan urutan rilis. [Kontrak API](./API_CONTRACTS.md), [alur kerja Flutter](./FRONTEND_WORKFLOW.md), dan [panduan deploy](./DEPLOYMENT.md) memuat rincian integrasi. [PR #4](https://github.com/gluehearted/finance_tracker/pull/4) menjadi basis pengujian sebelum redesign.
 
 `docs/API_CONTRACTS.md`, `docs/IMPLEMENTATION_AUDIT.md`, `docs/DEPLOYMENT.md`, `backend/routes/routes.go`, `backend/services/atomic.go`, `backend/services/wallet_service.go`, `frontend/lib/core/state.dart`, dan `frontend/lib/core/api.dart`.
