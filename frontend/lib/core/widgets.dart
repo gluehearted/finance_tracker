@@ -184,17 +184,24 @@ class SectionTitle extends StatelessWidget {
   final Widget? action;
   const SectionTitle(this.title, {super.key, this.action});
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24, bottom: 12),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-        ),
-        if (action != null) action!,
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final heading = Text(title, style: Theme.of(context).textTheme.titleLarge);
+    return Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 12),
+      child: action == null
+          ? heading
+          : SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [heading, action!],
+              ),
+            ),
+    );
+  }
 }
 
 class EmptyState extends StatelessWidget {

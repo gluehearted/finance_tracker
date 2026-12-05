@@ -120,10 +120,9 @@ class HomeScreen extends ConsumerWidget {
         ),
         SectionTitle(
           'Aksi cepat',
-          action: TextButton.icon(
+          action: TextButton(
             onPressed: () => openTransaction(context),
-            icon: const Icon(Icons.add),
-            label: const Text('Catat sekarang'),
+            child: const Text('Catat sekarang'),
           ),
         ),
         LayoutBuilder(
