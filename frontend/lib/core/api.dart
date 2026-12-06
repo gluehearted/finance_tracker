@@ -29,7 +29,15 @@ abstract class Vault {
 }
 
 class SecureVault implements Vault {
-  final FlutterSecureStorage storage = const FlutterSecureStorage();
+  final FlutterSecureStorage storage = const FlutterSecureStorage(
+    // Ad hoc macOS builds use the login Keychain with a separate service.
+    mOptions: kReleaseMode
+        ? MacOsOptions.defaultOptions
+        : MacOsOptions(
+            accountName: 'id.kucingkeuangan.personal.development',
+            useDataProtectionKeyChain: false,
+          ),
+  );
   @override
   Future<String?> read(String key) => storage.read(key: key);
   @override

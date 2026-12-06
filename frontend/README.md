@@ -47,6 +47,6 @@ flutter build apk --release --build-number=2 --dart-define=API_BASE_URL=https://
 flutter build macos --release --build-number=2 --dart-define=API_BASE_URL=https://your-service.onrender.com/api/v1
 ```
 
-macOS target minimum 12.0, bundle ID `id.kucingkeuangan.personal`. Network client, Keychain, dan akses file pilihan pengguna sudah dikonfigurasi. Build bertanda tangan dengan entitlement Keychain memerlukan tim/sertifikat Apple pada Xcode. Kompilasi tanpa signing dapat diperiksa lewat `flutter build macos --debug --config-only` lalu `xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build`; hasil itu hanya bukti kompilasi, bukan validasi Keychain atau paket distribusi.
+macOS target minimum 12.0 dan bundle ID `id.kucingkeuangan.personal`. Build debug dan profile memakai ad hoc signing dan login Keychain, dengan layanan sesi tersendiri. Untuk distribusi macOS release, pilih tim dan sertifikat Apple di Xcode agar build bisa memakai entitlement Keychain dan data protection Keychain.
 
 ⌘N membuka Catat di desktop; Tab mengubah fokus dan Esc menutup dialog saat tidak menyimpan. Android memakai navigasi bawah dan form yang dapat di-scroll saat keyboard terbuka.

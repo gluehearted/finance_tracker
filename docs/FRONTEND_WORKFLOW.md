@@ -12,7 +12,7 @@ flutter pub get
 flutter run -d macos --dart-define=API_BASE_URL=https://kucingkeuangan-api.onrender.com/api/v1
 ```
 
-Pilih **Masuk** dan pakai akun yang sama seperti di Samsung. Render menjalankan backend Go untuk sesi ini. Kalau `macos` belum muncul di `flutter devices`, pakai `flutter doctor -v` untuk memeriksa setup Xcode.
+Build debug dan profile macOS menggunakan ad hoc signing dan menyimpan sesi pada layanan tersendiri di login Keychain. Saat pertama membuka build debug, masuk dengan akun yang sama seperti di Samsung. Render menjalankan backend Go untuk sesi ini. Kalau `macos` belum muncul di `flutter devices`, pakai `flutter doctor -v` untuk memeriksa setup Xcode.
 
 Untuk membuka app dari Finder sehari-hari, siapkan signing macOS sesuai [README Flutter](../frontend/README.md#rilis-pribadi), lalu dari `frontend/` jalankan:
 
