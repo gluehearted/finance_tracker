@@ -9,7 +9,25 @@ import 'package:frontend/main.dart';
 import 'package:frontend/core/api.dart';
 import 'package:frontend/core/kosi.dart';
 import 'package:frontend/core/state.dart';
+import 'package:frontend/core/theme.dart';
 import 'api_test.dart' show MemoryVault, FakeAdapter, response;
+
+void expectTextContrast(WidgetTester tester, Finder text, Color background) {
+  final richText = tester.widget<RichText>(
+    find.descendant(of: text, matching: find.byType(RichText)),
+  );
+  final foreground = richText.text.style?.color;
+  expect(foreground, isNotNull, reason: '${richText.text.toPlainText()} color');
+  final luminances = [
+    Color.alphaBlend(foreground!, background).computeLuminance(),
+    background.computeLuminance(),
+  ]..sort();
+  expect(
+    (luminances.last + .05) / (luminances.first + .05),
+    greaterThanOrEqualTo(4.5),
+    reason: richText.text.toPlainText(),
+  );
+}
 
 void main() {
   testWidgets('login is Indonesian and validates required fields', (
@@ -25,15 +43,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('KucingKeuangan'), findsOneWidget);
     expect(find.text('Email alias'), findsOneWidget);
+    final welcome = find.text('Selamat datang kembali');
+    for (final brightness in Brightness.values) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      final palette = tester.element(welcome).palette;
+      expectTextContrast(tester, welcome, palette.canvas);
+      expectTextContrast(tester, find.text('Email alias'), palette.surface);
+      expectTextContrast(tester, find.text('Masuk'), palette.action.background);
+      expectTextContrast(
+        tester,
+        find.textContaining('Akun pribadi memakai email alias'),
+        palette.canvas,
+      );
+    }
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
     expect(find.text('Isi email yang valid'), findsOneWidget);
     expect(find.text('Isi kolom ini'), findsOneWidget);
   });
-  for (final width in [320.0, 360.0, 1280.0]) {
-    testWidgets('authenticated redesign fits at width $width', (tester) async {
-      final mobile = width < 900;
-      final highContrastCase = width == 320;
+  for (final (width, brightness) in [
+    (320.0, Brightness.dark),
+    (360.0, Brightness.light),
+    (800.0, Brightness.light),
+    (1280.0, Brightness.dark),
+  ]) {
+    testWidgets('authenticated UI at width $width in ${brightness.name}', (
+      tester,
+    ) async {
+      final mobile = width <= 360;
+      final largeTextCase = width == 320;
       final previousPlatform = debugDefaultTargetPlatformOverride;
       debugDefaultTargetPlatformOverride = mobile
           ? TargetPlatform.android
@@ -44,13 +84,12 @@ void main() {
         handleError?.call(details);
       };
       try {
-        if (highContrastCase) {
-          tester.platformDispatcher.platformBrightnessTestValue =
-              Brightness.dark;
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        if (largeTextCase) {
           tester.platformDispatcher.textScaleFactorTestValue = 1.4;
           tester.platformDispatcher.accessibilityFeaturesTestValue =
               const FakeAccessibilityFeatures(disableAnimations: true);
-          addTearDown(tester.platformDispatcher.clearAllTestValues);
         }
         tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
@@ -131,6 +170,21 @@ void main() {
             '/reports/category-breakdown' => response({
               'data': {'total_expense': 0, 'expense_by_category': []},
             }),
+            '/transactions' => response({
+              'data': {
+                'items': List.generate(
+                  15,
+                  (index) => {
+                    'id': 'expense-$index',
+                    'type': 'expense',
+                    'status': 'posted',
+                    'transaction_at': '2026-12-01T12:00:00Z',
+                    'amount': 1000,
+                  },
+                ),
+                'has_more': false,
+              },
+            }),
             _ => response({
               'data': {
                 'items': [],
@@ -153,12 +207,59 @@ void main() {
         await tester.pumpAndSettle();
         final greeting = find.text('Halo, Gabriel 👋');
         expect(greeting, findsOneWidget);
-        expect(
-          Theme.of(tester.element(greeting)).brightness,
-          highContrastCase ? Brightness.dark : Brightness.light,
+        final home = tester.element(greeting);
+        expect(Theme.of(home).brightness, brightness);
+        final palette = home.palette;
+        expectTextContrast(tester, greeting, palette.canvas);
+        expectTextContrast(
+          tester,
+          find.text('Total saldo aktif'),
+          palette.balance,
         );
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold)).bottomNavigationBar,
+          isA<NavigationBar>(),
+        );
+        Finder destination(String label) => find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(label),
+        );
+        expectTextContrast(tester, destination('Catat'), palette.surface);
         expect(tester.takeException(), isNull);
-        if (highContrastCase) {
+        if (largeTextCase || width == 800) {
+          await tester.tap(destination('Riwayat'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Filter riwayat'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final historyList = find.byKey(const PageStorageKey(AppTab.history));
+          final historyScroll = find.descendant(
+            of: historyList,
+            matching: find.byType(Scrollable),
+          );
+          await tester.drag(historyList, const Offset(0, -220));
+          await tester.pumpAndSettle();
+          final offset = tester
+              .state<ScrollableState>(historyScroll)
+              .position
+              .pixels;
+          expect(offset, greaterThan(0));
+          await tester.tap(destination('Beranda'));
+          await tester.pumpAndSettle();
+          await tester.tap(destination('Riwayat'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.state<ScrollableState>(historyScroll).position.pixels,
+            offset,
+          );
+          await tester.drag(historyList, const Offset(0, 420));
+          await tester.pumpAndSettle();
+          expect(find.text('Reset filter').hitTestable(), findsOneWidget);
+          await tester.tap(destination('Beranda'));
+          await tester.pumpAndSettle();
+        }
+        if (largeTextCase) {
           await tester.tap(find.byTooltip('Samarkan saldo'));
           await tester.pumpAndSettle();
           expect(find.text('Rp100.000'), findsNothing);
@@ -178,7 +279,18 @@ void main() {
         expect(find.text('Catat keuangan'), findsOneWidget);
         expect(find.text('Kategori'), findsOneWidget);
         expect(find.byType(mobile ? BottomSheet : Dialog), findsOneWidget);
-        if (highContrastCase) {
+        expectTextContrast(
+          tester,
+          find.text('Catat keuangan'),
+          palette.surface,
+        );
+        expectTextContrast(tester, find.text('Rupiah bulat'), palette.surface);
+        expectTextContrast(
+          tester,
+          find.text('Simpan'),
+          palette.action.background,
+        );
+        if (largeTextCase) {
           final typeSelector = find.widgetWithText(ChoiceChip, 'Masuk');
           expect(tester.widget<ChoiceChip>(typeSelector).selected, isTrue);
         } else {

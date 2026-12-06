@@ -84,7 +84,7 @@ Kanvas Stitch yang ditinjau memuat **Beranda, Dompet, Pengeluaran, Pemasukan, Tr
 | --- | --- |
 | Identitas visual | Dasar netral, aksen terracotta, hijau lembut untuk pemasukan, ikon kaki kucing untuk Catat. Gunakan ulang ilustrasi kucing statis dari Stitch jika aset dapat diekspor dan hak pemakaiannya jelas. Gunakan satu ilustrasi pada login atau empty state. |
 | Android | Navigasi bawah **Beranda · Dompet · Catat 🐾 · Riwayat · Laporan**. Catat membuka pilihan Pengeluaran, Pemasukan, atau Transfer. Perhatikan safe area, tombol simpan saat keyboard terbuka, dan label yang nyaman dibaca. |
-| macOS | Sidebar Beranda, Dompet, Riwayat, Laporan dengan aksi **Catat** yang mudah dijangkau. Gunakan form dialog atau panel samping, detail di panel sebelah daftar bila ruang cukup, dan dukung fokus keyboard, Tab, Esc, dan ⌘N. |
+| macOS | Navigasi bawah **Beranda · Dompet · Catat · Riwayat · Laporan**. Dukung fokus keyboard, Tab, Esc, dan ⌘N untuk membuka form Catat. |
 | Beranda dan Dompet | Gunakan urutan informasi dari Stitch, saldo besar dan mudah dipindai, ringkasan dompet, serta akses cepat ke transaksi. Saldo dan status selalu dapat dibaca tanpa mengandalkan warna. |
 | Form dan Transfer | Jadikan nominal, dompet, kategori, dan simpan sebagai alur utama. Terapkan pratinjau debit/kredit Stitch pada transfer. Kode transaksi dan detail ledger tersedia pada detail bila berguna. |
 | Laporan dan Riwayat | Grafik donat ditemani daftar kategori. Status menggunakan label Indonesia seperti **Tercatat** dan **Dibatalkan**. Filter ada di atas daftar; transaksi transfer tampil satu baris dengan kedua dompet. |

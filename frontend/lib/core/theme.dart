@@ -106,24 +106,30 @@ ThemeData kucingTheme(Brightness brightness) {
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return base.copyWith(
     focusColor: palette.focus.withValues(alpha: .2),
-    textTheme: base.textTheme.copyWith(
-      headlineSmall: const TextStyle(
-        fontSize: 24,
-        height: 1.25,
-        fontWeight: FontWeight.w700,
+    textTheme: base.textTheme.merge(
+      TextTheme(
+        headlineSmall: const TextStyle(
+          fontSize: 24,
+          height: 1.25,
+          fontWeight: FontWeight.w700,
+        ),
+        titleLarge: const TextStyle(
+          fontSize: 18,
+          height: 1.33,
+          fontWeight: FontWeight.w700,
+        ),
+        titleMedium: const TextStyle(
+          fontSize: 16,
+          height: 1.25,
+          fontWeight: FontWeight.w600,
+        ),
+        bodyMedium: const TextStyle(fontSize: 14, height: 1.43),
+        bodySmall: TextStyle(
+          fontSize: 12,
+          height: 1.33,
+          color: scheme.onSurfaceVariant,
+        ),
       ),
-      titleLarge: const TextStyle(
-        fontSize: 18,
-        height: 1.33,
-        fontWeight: FontWeight.w700,
-      ),
-      titleMedium: const TextStyle(
-        fontSize: 16,
-        height: 1.25,
-        fontWeight: FontWeight.w600,
-      ),
-      bodyMedium: const TextStyle(fontSize: 14, height: 1.43),
-      bodySmall: TextStyle(fontSize: 12, height: 1.33, color: palette.muted),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: palette.canvas,
@@ -136,6 +142,8 @@ ThemeData kucingTheme(Brightness brightness) {
       fillColor: palette.surface,
       enabledBorder: fieldBorder(palette.border),
       focusedBorder: fieldBorder(palette.focus, width: 2),
+      errorBorder: fieldBorder(scheme.error),
+      focusedErrorBorder: fieldBorder(scheme.error, width: 2),
       border: fieldBorder(palette.border),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -172,8 +180,14 @@ ThemeData kucingTheme(Brightness brightness) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: palette.surface,
       indicatorColor: palette.income.background,
-      labelTextStyle: const WidgetStatePropertyAll(
-        TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: states.contains(WidgetState.selected)
+              ? scheme.onSurface
+              : scheme.onSurfaceVariant,
+        ),
       ),
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),

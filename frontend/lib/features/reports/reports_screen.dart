@@ -23,7 +23,7 @@ class ReportsScreen extends ConsumerWidget {
       colors.expense.foreground,
       colors.income.foreground,
       colors.transfer.foreground,
-      KucingPalette.gold.background,
+      colors.pending.foreground,
       colors.border,
     ];
     String money(int amount) => displayMoney(amount, hidden: data.hideBalance);

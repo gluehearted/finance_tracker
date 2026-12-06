@@ -285,7 +285,15 @@ class StatusNotice extends StatelessWidget {
                 ),
                 if (detail != null)
                   Text(detail!, style: TextStyle(color: tone.foreground)),
-                if (action != null) action!,
+                if (action != null)
+                  TextButtonTheme(
+                    data: TextButtonThemeData(
+                      style: TextButton.styleFrom(
+                        foregroundColor: tone.foreground,
+                      ),
+                    ),
+                    child: action!,
+                  ),
               ],
             ),
           ),

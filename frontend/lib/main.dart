@@ -35,6 +35,8 @@ class MyApp extends ConsumerWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: kucingTheme(Brightness.light),
     darkTheme: kucingTheme(Brightness.dark),
+    // The custom surfaces switch palettes immediately on an OS theme change.
+    themeAnimationStyle: AnimationStyle.noAnimation,
     home: const AppRoot(),
   );
 }
@@ -145,7 +147,7 @@ class _AppShellState extends ConsumerState<AppShell>
     final controller = ref.read(appProvider.notifier);
     final index = data.tab.index;
     final colors = context.palette;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final wide = MediaQuery.sizeOf(context).width >= 800;
     final gold = KucingPalette.gold;
     return CallbackShortcuts(
       bindings: {
@@ -186,183 +188,107 @@ class _AppShellState extends ConsumerState<AppShell>
             ],
           ),
           body: SafeArea(
-            bottom: wide,
-            child: Row(
+            bottom: false,
+            child: Column(
               children: [
-                if (wide)
-                  SizedBox(
-                    width: 224,
-                    child: Material(
-                      color: colors.surface,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 12, 4, 20),
-                            child: Row(
+                if (data.loading)
+                  const LinearProgressIndicator(
+                    minHeight: 2,
+                    semanticsLabel: 'Memperbarui data',
+                  ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => controller.refresh(force: true),
+                    child: ListView(
+                      key: PageStorageKey(data.tab),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        wide ? 32 : 16,
+                        12,
+                        wide ? 32 : 16,
+                        32,
+                      ),
+                      children: [
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1100),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Icon(
-                                  Icons.pets,
-                                  color: colors.income.foreground,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'KucingKeuangan',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
+                                if (data.pending != null)
+                                  StatusNotice(
+                                    icon: Icons.schedule,
+                                    tone: colors.pending,
+                                    title: 'Simpanan belum terkonfirmasi',
+                                    detail: 'Ulangi percobaan yang tersimpan.',
+                                    action: TextButton(
+                                      onPressed: _retrying ? null : _retry,
+                                      child: Text(
+                                        _retrying ? 'Mengulang…' : 'Coba lagi',
+                                      ),
+                                    ),
+                                  )
+                                else if (data.error != null)
+                                  StatusNotice(
+                                    icon: Icons.cloud_off_outlined,
+                                    tone: colors.expense,
+                                    title: 'Pembaruan data gagal',
+                                    detail:
+                                        '${data.error}\n${data.syncedAt == null ? 'Belum disinkronkan' : 'Data terakhir ${dateLabel(data.syncedAt!)}'}',
+                                    action: TextButton(
+                                      onPressed: () =>
+                                          controller.refresh(force: true),
+                                      child: const Text('Muat ulang'),
+                                    ),
                                   ),
-                                ),
+                                switch (data.tab) {
+                                  AppTab.home => HomeScreen(
+                                    animateGreeting: !_leftHome,
+                                  ),
+                                  AppTab.wallets => const WalletsScreen(),
+                                  AppTab.history => const HistoryScreen(),
+                                  AppTab.reports => const ReportsScreen(),
+                                },
                               ],
                             ),
                           ),
-                          for (var i = 0; i < labels.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: ListTile(
-                                selected: index == i,
-                                selectedTileColor: colors.income.background,
-                                selectedColor: colors.income.foreground,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                leading: Icon(icons[i]),
-                                title: Text(labels[i]),
-                                onTap: () => _select(i),
-                              ),
-                            ),
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: gold.background,
-                              foregroundColor: gold.foreground,
-                            ),
-                            onPressed: () => openTransaction(context),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Catat · ⌘N'),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      if (data.loading)
-                        const LinearProgressIndicator(
-                          minHeight: 2,
-                          semanticsLabel: 'Memperbarui data',
-                        ),
-                      Expanded(
-                        child: RefreshIndicator(
-                          onRefresh: () => controller.refresh(force: true),
-                          child: ListView(
-                            key: PageStorageKey(data.tab),
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                              wide ? 32 : 16,
-                              12,
-                              wide ? 32 : 16,
-                              32,
-                            ),
-                            children: [
-                              Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 1100,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (data.pending != null)
-                                        StatusNotice(
-                                          icon: Icons.schedule,
-                                          tone: colors.pending,
-                                          title: 'Simpanan belum terkonfirmasi',
-                                          detail:
-                                              'Ulangi percobaan yang tersimpan.',
-                                          action: TextButton(
-                                            onPressed: _retrying
-                                                ? null
-                                                : _retry,
-                                            child: Text(
-                                              _retrying
-                                                  ? 'Mengulang…'
-                                                  : 'Coba lagi',
-                                            ),
-                                          ),
-                                        )
-                                      else if (data.error != null)
-                                        StatusNotice(
-                                          icon: Icons.cloud_off_outlined,
-                                          tone: colors.expense,
-                                          title: 'Pembaruan data gagal',
-                                          detail:
-                                              '${data.error}\n${data.syncedAt == null ? 'Belum disinkronkan' : 'Data terakhir ${dateLabel(data.syncedAt!)}'}',
-                                          action: TextButton(
-                                            onPressed: () =>
-                                                controller.refresh(force: true),
-                                            child: const Text('Muat ulang'),
-                                          ),
-                                        ),
-                                      switch (data.tab) {
-                                        AppTab.home => HomeScreen(
-                                          animateGreeting: !_leftHome,
-                                        ),
-                                        AppTab.wallets => const WalletsScreen(),
-                                        AppTab.history => const HistoryScreen(),
-                                        AppTab.reports => const ReportsScreen(),
-                                      },
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ],
             ),
           ),
-          bottomNavigationBar: wide
-              ? null
-              : NavigationBar(
-                  selectedIndex: index < 2 ? index : index + 1,
-                  onDestinationSelected: (i) {
-                    if (i == 2) {
-                      openTransaction(context);
-                    } else {
-                      _select(i < 2 ? i : i - 1);
-                    }
-                  },
-                  destinations: [
-                    for (var i = 0; i < labels.length; i++) ...[
-                      if (i == 2)
-                        NavigationDestination(
-                          label: 'Catat',
-                          tooltip: 'Buka pencatatan',
-                          icon: Container(
-                            width: 42,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: gold.background,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(Icons.add, color: gold.foreground),
-                          ),
-                        ),
-                      NavigationDestination(
-                        icon: Icon(icons[i]),
-                        label: labels[i],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: index < 2 ? index : index + 1,
+            onDestinationSelected: (i) {
+              if (i == 2) {
+                openTransaction(context);
+              } else {
+                _select(i < 2 ? i : i - 1);
+              }
+            },
+            destinations: [
+              for (var i = 0; i < labels.length; i++) ...[
+                if (i == 2)
+                  NavigationDestination(
+                    label: 'Catat',
+                    tooltip: 'Buka pencatatan',
+                    icon: Container(
+                      width: 42,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: gold.background,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                    ],
-                  ],
-                ),
+                      child: Icon(Icons.add, color: gold.foreground),
+                    ),
+                  ),
+                NavigationDestination(icon: Icon(icons[i]), label: labels[i]),
+              ],
+            ],
+          ),
         ),
       ),
     );

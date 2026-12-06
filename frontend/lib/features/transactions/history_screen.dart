@@ -40,6 +40,7 @@ class HistoryScreen extends ConsumerWidget {
         Card(
           clipBehavior: Clip.antiAlias,
           child: ExpansionTile(
+            key: const PageStorageKey('history-filters'),
             leading: const Icon(Icons.tune),
             title: const Text('Filter riwayat'),
             subtitle: Text(
@@ -78,13 +79,17 @@ class HistoryScreen extends ConsumerWidget {
                     child: DropdownButtonFormField<String>(
                       key: ValueKey(filter.type),
                       initialValue: filter.type,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Jenis'),
                       items: [
                         const DropdownMenuItem(child: Text('Semua jenis')),
                         ...typeLabels.entries.map(
                           (e) => DropdownMenuItem(
                             value: e.key,
-                            child: Text(e.value),
+                            child: Text(
+                              e.value,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ],
@@ -108,7 +113,10 @@ class HistoryScreen extends ConsumerWidget {
                         ...data.wallets.map(
                           (w) => DropdownMenuItem(
                             value: w.id,
-                            child: Text(w.name),
+                            child: Text(
+                              w.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ],
