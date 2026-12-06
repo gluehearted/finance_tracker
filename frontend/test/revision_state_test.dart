@@ -6,6 +6,7 @@ import 'package:frontend/core/models.dart';
 import 'package:frontend/core/state.dart';
 
 import 'api_test.dart' show response;
+import 'calendar_store_test.dart' show calendarEntry;
 import 'state_performance_test.dart' show signedIn, snapshot;
 
 void main() {
@@ -81,85 +82,75 @@ void main() {
   );
 
   test(
-    'calendar fetches one month, scopes entries and ignores slow dates',
+    'calendar reads SQLite without requests, even while history sync fails',
     () async {
-      final queries = <(String, Json)>[];
-      final slow = Completer<ResponseBody>();
-      final month = DateTime.utc(2024, 2, 29);
+      final requests = <String>[];
+      var offline = false;
       final container = await signedIn((options) async {
-        queries.add((options.path, {...options.queryParameters}));
-        switch (options.path) {
-          case '/reports/daily-totals':
+        requests.add(options.path);
+        if (options.path == '/transactions' &&
+            options.queryParameters['status'] == 'posted') {
+          if (offline) {
             return response({
-              'data': {'days': []},
-            });
-          case '/reports/daily-entries':
-            final day = options.queryParameters['date'];
-            if (day == '2024-02-28' &&
-                !options.queryParameters.containsKey('wallet_id')) {
-              return slow.future;
-            }
-            final firstPage = !options.queryParameters.containsKey('cursor');
-            return response({
-              'data': {
-                'items': [day],
-                'has_more': firstPage,
-                if (firstPage) 'next_cursor': 'page2',
-              },
-            });
-          default:
-            return snapshot(options.path);
+              'error': {'message': 'Offline'},
+            }, status: 503);
+          }
+          final cursor = options.queryParameters['cursor'];
+          return response({
+            'data': {
+              'items': cursor == null
+                  ? [
+                      for (var i = 0; i < 20; i++)
+                        calendarEntry('expense-$i', 'expense', 100),
+                    ]
+                  : [calendarEntry('expense-20', 'expense', 100)],
+              'has_more': cursor == null,
+              if (cursor == null) 'next_cursor': 'history-page-2',
+            },
+          });
         }
-      }, now: () => DateTime.utc(2024, 2, 28, 18));
+        return snapshot(options.path);
+      }, now: () => DateTime.utc(2024, 2, 29));
       addTearDown(container.dispose);
       final controller = container.read(appProvider.notifier);
       AppData data() => container.read(appProvider);
+      expect(requests.where((path) => path == '/transactions'), hasLength(2));
+
       await controller.selectTab(AppTab.reports);
-      queries.clear();
+      requests.clear();
       await controller.setReportView(calendar: true);
-      expect(controller.calendarDate, month);
-      expect(queries.map((q) => q.$1), [
-        '/reports/daily-totals',
-        '/reports/daily-entries',
+      expect(data().calendarMonth?['days'], [
+        {'date': '2024-02-29', 'income': 0, 'expense': 2100, 'count': 21},
       ]);
-      expect(queries.map((q) => q.$2), [
-        {'month': '2024-02'},
-        {'date': '2024-02-29'},
-      ]);
-      queries.clear();
-      final old = controller.selectCalendarDay(DateTime.utc(2024, 2, 28));
-      await controller.selectCalendarDay(DateTime.utc(2024, 2, 27));
-      slow.complete(
-        response({
-          'data': {
-            'items': ['old'],
-          },
-        }),
-      );
-      await old;
-      expect(data().calendarEntries?['items'], ['2024-02-27']);
-      expect(queries.map((q) => q.$1), everyElement('/reports/daily-entries'));
-
+      expect(data().calendarEntries?['items'], hasLength(20));
       await controller.moveCalendarPage(next: true);
-      expect(queries.last.$2, {'date': '2024-02-27', 'cursor': 'page2'});
-      expect(controller.calendarPage, 2);
-      await controller.setFilters(wallet: 'bca');
-      expect(controller.calendarPage, 1);
-      expect(queries.sublist(queries.length - 2).map((q) => q.$2), [
-        {'month': '2024-02', 'wallet_id': 'bca'},
-        {'date': '2024-02-27', 'wallet_id': 'bca'},
-      ]);
+      expect(data().calendarEntries?['items'], hasLength(1));
+      await controller.selectCalendarDay(DateTime.utc(2024, 2, 28));
+      expect(data().calendarEntries?['items'], isEmpty);
+      await controller.selectCalendarDay(DateTime.utc(2024, 2, 29));
+      await controller.setFilters(wallet: 'gopay');
+      expect(data().calendarEntries?['items'], isEmpty);
+      await controller.setFilters(clearWallet: true);
+      expect(data().calendarEntries?['items'], hasLength(20));
+      expect(requests, isEmpty);
 
-      queries.clear();
-      await controller.moveCalendarMonth(1);
-      expect(controller.calendarDate, DateTime.utc(2024, 3, 27));
-      expect(queries.map((q) => q.$1), [
-        '/reports/daily-totals',
-        '/reports/daily-entries',
-      ]);
-      queries.clear();
-      await controller.setReportView(calendar: false);
-      expect(queries.map((q) => q.$1), ['/reports/category-breakdown']);
+      offline = true;
+      final failed = Completer<void>();
+      final listener = container.listen(appProvider, (_, next) {
+        if (next.calendarSyncStatus.error != null && !failed.isCompleted) {
+          failed.complete();
+        }
+      });
+      addTearDown(listener.close);
+      await controller.refresh(force: true);
+      await failed.future.timeout(const Duration(seconds: 2));
+      expect(data().calendarMonth?['days'], isNotEmpty);
+      expect(data().calendarEntries?['items'], hasLength(20));
+      expect(data().calendarSyncStatus.syncedAt, isNotNull);
+      expect(
+        requests.any((path) => path.startsWith('/reports/daily-')),
+        isFalse,
+      );
     },
   );
 }

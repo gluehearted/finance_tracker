@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'api.dart';
+import 'calendar_store.dart';
+import 'calendar_sync.dart';
 import 'models.dart';
 
 const configuredUrl = String.fromEnvironment('API_BASE_URL');
@@ -9,6 +11,11 @@ final apiProvider = Provider<ApiClient>(
     baseUrl: configuredUrl.isEmpty ? ApiClient.defaultUrl() : configuredUrl,
   ),
 );
+final calendarStoreProvider = Provider<CalendarStore>((ref) {
+  final store = CalendarStore();
+  ref.onDispose(() => unawaited(store.close()));
+  return store;
+});
 final appProvider = NotifierProvider<AppController, AppData>(AppController.new);
 
 enum AppTab { home, wallets, history, reports }
@@ -44,6 +51,7 @@ class AppData {
   final FetchStatus reportStatus,
       calendarMonthStatus,
       calendarDayStatus,
+      calendarSyncStatus,
       paydayStatus;
   final List<Wallet> wallets;
   final List<Category> categories;
@@ -71,6 +79,7 @@ class AppData {
     this.reportStatus = const FetchStatus(),
     this.calendarMonthStatus = const FetchStatus(),
     this.calendarDayStatus = const FetchStatus(),
+    this.calendarSyncStatus = const FetchStatus(),
     this.paydayStatus = const FetchStatus(),
     this.wallets = const [],
     this.categories = const [],
@@ -103,6 +112,7 @@ class AppData {
     FetchStatus? reportStatus,
     FetchStatus? calendarMonthStatus,
     FetchStatus? calendarDayStatus,
+    FetchStatus? calendarSyncStatus,
     FetchStatus? paydayStatus,
     bool clearCalendarMonth = false,
     bool clearCalendarEntries = false,
@@ -138,6 +148,7 @@ class AppData {
     reportStatus: reportStatus ?? this.reportStatus,
     calendarMonthStatus: calendarMonthStatus ?? this.calendarMonthStatus,
     calendarDayStatus: calendarDayStatus ?? this.calendarDayStatus,
+    calendarSyncStatus: calendarSyncStatus ?? this.calendarSyncStatus,
     paydayStatus: paydayStatus ?? this.paydayStatus,
     wallets: wallets ?? this.wallets,
     categories: categories ?? this.categories,
@@ -165,6 +176,10 @@ class AppController extends Notifier<AppData> {
   bool showCalendar = false;
   DateTime? _calendarDate, _periodStart, _paydayDay;
   final _calendarCursors = <String>[];
+  Future<void>? _calendarSync;
+  DateTime? _calendarLastAttempt;
+  bool _calendarSyncAgain = false;
+  static const _calendarSyncInterval = Duration(minutes: 1);
   int get calendarPage => _calendarCursors.length + 1;
   DateTime get calendarDate => _calendarDate ?? wibDay(_now());
   DateTime _now() => ref.read(currentTimeProvider)();
@@ -195,6 +210,9 @@ class AppController extends Notifier<AppData> {
     showCalendar = false;
     _calendarDate = _periodStart = _paydayDay = null;
     _calendarCursors.clear();
+    _calendarSync = null;
+    _calendarLastAttempt = null;
+    _calendarSyncAgain = false;
   }
 
   void expire() {
@@ -315,6 +333,7 @@ class AppController extends Notifier<AppData> {
   }
 
   Future<void> refresh({bool force = false}) {
+    unawaited(_syncCalendar(force: force));
     if (force && state.tab == AppTab.history && filter.page != 1) {
       _setHistoryPage(1);
     }
@@ -431,13 +450,19 @@ class AppController extends Notifier<AppData> {
     bool Function() current,
   ) async {
     try {
+      if (section == _Section.calendarMonth ||
+          section == _Section.calendarDay) {
+        await _loadLocalCalendar(section, query, current);
+        return;
+      }
       final path = switch (section) {
         _Section.wallets => '/wallets',
         _Section.categories => '/categories',
         _Section.summary => '/dashboard/summary',
         _Section.report => '/reports/category-breakdown',
-        _Section.calendarMonth => '/reports/daily-totals',
-        _Section.calendarDay => '/reports/daily-entries',
+        _Section.calendarMonth || _Section.calendarDay => throw StateError(
+          'Calendar reports use the local database.',
+        ),
         _Section.payday => '/payday',
         _Section.recent => '/transactions/recent',
         _Section.history => '/transactions',
@@ -479,8 +504,7 @@ class AppController extends Notifier<AppData> {
         ),
         _Section.summary => state.copy(summary: result),
         _Section.report => state.copy(report: result),
-        _Section.calendarMonth => state.copy(calendarMonth: result),
-        _Section.calendarDay => state.copy(calendarEntries: result),
+        _Section.calendarMonth || _Section.calendarDay => state,
         _Section.payday => state.copy(payday: result),
         _Section.recent => state.copy(recent: entries()),
         _Section.history => state.copy(
@@ -579,9 +603,115 @@ class AppController extends Notifier<AppData> {
   }
 
   Future<void> _refreshAfterWrite() async {
+    unawaited(_syncCalendar(force: true));
     if (calendarPage > 1) _resetCalendarEntries();
     await _refreshActive();
   }
+
+  Future<void> _loadLocalCalendar(
+    _Section section,
+    Json query,
+    bool Function() current,
+  ) async {
+    final store = ref.read(calendarStoreProvider);
+    final accountId = state.profile!['id'] as String;
+    final wallet = query['wallet_id'] as String?;
+    final monthly = section == _Section.calendarMonth;
+    final snapshot = monthly
+        ? await store.month(
+            accountId,
+            DateTime.parse("${query['month']}-01"),
+            walletId: wallet,
+          )
+        : await store.day(
+            accountId,
+            DateTime.parse(query['date'] as String),
+            walletId: wallet,
+            cursor: query['cursor'] as String?,
+          );
+    if (!current()) return;
+    _errors.remove(section);
+    if (snapshot == null) return;
+    _snapshots[section] = snapshot.syncedAt;
+    final previous = state.calendarSyncStatus;
+    state = state.copy(
+      calendarMonth: monthly ? snapshot.data : null,
+      calendarEntries: monthly ? null : snapshot.data,
+      calendarSyncStatus: FetchStatus(
+        loading: previous.loading,
+        error: previous.error,
+        syncedAt: snapshot.syncedAt,
+      ),
+      error: state.error,
+    );
+  }
+
+  Future<void> _syncCalendar({required bool force}) {
+    final accountId = state.profile?['id'] as String?;
+    if (accountId == null) return Future.value();
+    if (_calendarSync case final running?) {
+      if (force) _calendarSyncAgain = true;
+      return running;
+    }
+    final now = _now();
+    if (!force &&
+        _calendarLastAttempt != null &&
+        now.difference(_calendarLastAttempt!) < _calendarSyncInterval) {
+      return Future.value();
+    }
+
+    final epoch = _epoch;
+    _calendarLastAttempt = now;
+    return _calendarSync = Future<void>.microtask(() async {
+      bool current() => epoch == _epoch;
+      if (!current()) return;
+      state = state.copy(
+        calendarSyncStatus: FetchStatus(
+          loading: true,
+          syncedAt: state.calendarSyncStatus.syncedAt,
+        ),
+        error: state.error,
+      );
+      try {
+        final store = ref.read(calendarStoreProvider);
+        final entries = await fetchPostedHistory(api, current);
+        if (!current()) return;
+        final syncedAt = _now();
+        await store.replace(accountId, entries, syncedAt);
+        if (!current()) return;
+        state = state.copy(
+          calendarSyncStatus: FetchStatus(syncedAt: syncedAt),
+          error: state.error,
+        );
+        if (state.tab == AppTab.reports && showCalendar) {
+          _invalidate([_Section.calendarMonth, _Section.calendarDay]);
+          unawaited(reloadCalendar());
+        }
+      } catch (_) {
+        if (current()) {
+          state = state.copy(
+            calendarSyncStatus: FetchStatus(
+              syncedAt: state.calendarSyncStatus.syncedAt,
+              error:
+                  'Sinkronisasi riwayat gagal. Tarik halaman Riwayat ke bawah untuk mencoba lagi.',
+            ),
+            error: state.error,
+          );
+        }
+      } finally {
+        if (current()) {
+          _calendarSync = null;
+          if (_calendarSyncAgain) {
+            _calendarSyncAgain = false;
+            unawaited(_syncCalendar(force: true));
+          }
+        }
+      }
+    });
+  }
+
+  Future<void> reloadCalendar() =>
+      Future.wait([_load(_Section.calendarMonth), _load(_Section.calendarDay)]);
 
   void _checkWibRollover() {
     final day = wibDay(_now());
@@ -607,7 +737,11 @@ class AppController extends Notifier<AppData> {
     showCalendar = calendar;
     if (calendar) _calendarDate ??= wibDay(_now());
     _updateStatus();
-    await _refreshActive();
+    if (calendar) {
+      await reloadCalendar();
+    } else {
+      await _refreshActive();
+    }
   }
 
   Future<void> selectCalendarDay(DateTime day) async {
@@ -721,7 +855,11 @@ class AppController extends Notifier<AppData> {
     } else if (state.tab == AppTab.home) {
       await _load(_Section.summary);
     } else if (state.tab == AppTab.reports) {
-      await _refreshActive();
+      if (showCalendar) {
+        await reloadCalendar();
+      } else {
+        await _refreshActive();
+      }
     }
   }
 

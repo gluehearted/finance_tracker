@@ -12,6 +12,7 @@ import '../test/api_test.dart' show MemoryVault;
 import 'prd_flow_test.dart' show waitFor, waitGone;
 
 const testURL = String.fromEnvironment('API_BASE_URL');
+const calendarOnly = bool.fromEnvironment('TEST_REVISION_CALENDAR_ONLY');
 const testEmail = String.fromEnvironment('TEST_REVISION_EMAIL');
 const sharedFixture = bool.fromEnvironment('TEST_REVISION_SHARED_FIXTURE');
 const password = 'TestPassword123!';
@@ -70,9 +71,7 @@ Future<void> field(WidgetTester tester, String label, String value) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('P0–P2 through the native UI and a shared backend', (
-    tester,
-  ) async {
+  testWidgets('Revision flow through the native UI', (tester) async {
     expect(
       Uri.parse(testURL).host,
       isIn(['localhost', '127.0.0.1', '10.0.2.2']),
@@ -190,6 +189,10 @@ void main() {
     await see(find.text('Detail pencatatan'));
     await tester.tap(find.byTooltip('Tutup').last);
     await tester.pumpAndSettle();
+    if (calendarOnly) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      return;
+    }
 
     await tab('Dompet');
     await tester.tap(find.byTooltip('Kelola BCA'));

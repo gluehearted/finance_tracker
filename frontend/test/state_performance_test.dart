@@ -9,6 +9,7 @@ import 'package:frontend/core/models.dart';
 import 'package:frontend/core/state.dart';
 
 import 'api_test.dart' show FakeAdapter, MemoryVault, response;
+import 'calendar_store_test.dart' show testCalendarStore;
 
 Future<ProviderContainer> signedIn(
   Future<ResponseBody> Function(RequestOptions) handler, {
@@ -32,15 +33,23 @@ Future<ProviderContainer> signedIn(
     return handler(options);
   });
   final api = ApiClient(baseUrl: dio.options.baseUrl, vault: vault, dio: dio);
+  final store = testCalendarStore();
+  addTearDown(store.close);
   final container = ProviderContainer(
     overrides: [
       apiProvider.overrideWithValue(api),
+      calendarStoreProvider.overrideWithValue(store),
       if (now != null) currentTimeProvider.overrideWithValue(now),
     ],
   );
   final loaded = Completer<void>();
   final listener = container.listen(appProvider, (_, current) {
-    if (current.ready && !current.loading && !loaded.isCompleted) {
+    final sync = current.calendarSyncStatus;
+    if (current.ready &&
+        !current.loading &&
+        !sync.loading &&
+        (sync.syncedAt != null || sync.error != null) &&
+        !loaded.isCompleted) {
       loaded.complete();
     }
   });
@@ -79,7 +88,7 @@ void main() {
         '/transactions/recent',
         '/payday',
       ];
-      expect(paths, unorderedEquals(home));
+      expect(paths, unorderedEquals([...home, '/transactions']));
       paths.clear();
       await Future.wait([controller.refresh(), controller.refresh()]);
       expect(paths, unorderedEquals(home));
@@ -163,7 +172,10 @@ void main() {
             },
           }, status: 400);
         }
-        if (options.path == '/transactions') oldCalls++;
+        if (options.path == '/transactions' &&
+            options.queryParameters['status'] != 'posted') {
+          oldCalls++;
+        }
         return snapshot(options.path);
       });
       addTearDown(container.dispose);
@@ -181,7 +193,8 @@ void main() {
     () async {
       final queries = <Json>[];
       final container = await signedIn((options) async {
-        if (options.path == '/transactions') {
+        if (options.path == '/transactions' &&
+            options.queryParameters['status'] != 'posted') {
           queries.add({...options.queryParameters});
           return response({
             'data': {

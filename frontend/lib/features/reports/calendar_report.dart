@@ -30,7 +30,7 @@ class CalendarReport extends ConsumerWidget {
           status: data.calendarMonthStatus,
           hasData: data.calendarMonth != null,
           subject: 'kalender',
-          retry: () => controller.refresh(),
+          retry: controller.reloadCalendar,
         ),
       ],
     );
@@ -38,20 +38,43 @@ class CalendarReport extends ConsumerWidget {
       selected: selected,
       total: days[isoDay(selected)],
     );
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth >= 750
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: calendar),
-                const SizedBox(width: 20),
-                Expanded(child: details),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [calendar, const SizedBox(height: 12), details],
-            ),
+    final sync = data.calendarSyncStatus;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sync.loading && sync.syncedAt == null)
+          const LinearProgressIndicator(
+            semanticsLabel: 'Menyinkronkan riwayat',
+          ),
+        if (sync.error != null)
+          StatusNotice(
+            icon: Icons.sync_problem_outlined,
+            tone: context.palette.pending,
+            title: sync.syncedAt == null
+                ? 'Riwayat lokal belum tersedia'
+                : 'Menampilkan riwayat lokal',
+            detail: [
+              if (sync.syncedAt case final time?)
+                'Terakhir disinkronkan ${dateLabel(time)}',
+              sync.error!,
+            ].join('\n'),
+          ),
+        LayoutBuilder(
+          builder: (context, constraints) => constraints.maxWidth >= 750
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: calendar),
+                    const SizedBox(width: 20),
+                    Expanded(child: details),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [calendar, const SizedBox(height: 12), details],
+                ),
+        ),
+      ],
     );
   }
 }
@@ -336,7 +359,7 @@ class _DayDetails extends ConsumerWidget {
           status: data.calendarDayStatus,
           hasData: payload != null,
           subject: 'rincian harian',
-          retry: () => controller.refresh(),
+          retry: controller.reloadCalendar,
         ),
         if (payload != null && entries.isEmpty)
           const EmptyState(
@@ -353,7 +376,11 @@ class _DayDetails extends ConsumerWidget {
                 '${clockLabel(entry.at)} · ${entry.type == 'income' ? entry.destinationName : entry.sourceName}\n'
                 '${entry.type == 'income' ? 'Pemasukan' : 'Pengeluaran'} ${money(entry.type == 'transfer' ? entry.fee : entry.amount)}',
               ),
-              onTap: () => openDetail(context, entry.id),
+              onTap: () => showDialog(
+                context: context,
+                builder: (_) =>
+                    TransactionDetail(id: entry.id, localEntry: entry),
+              ),
             ),
           ),
         if (controller.calendarPage > 1 || payload?['has_more'] == true)

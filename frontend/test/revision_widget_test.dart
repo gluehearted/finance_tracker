@@ -7,11 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/api.dart';
+import 'package:frontend/core/calendar_store.dart';
+import 'package:frontend/core/models.dart';
 import 'package:frontend/core/state.dart';
 import 'package:frontend/features/reports/calendar_report.dart';
 import 'package:frontend/main.dart';
 
 import 'api_test.dart' show FakeAdapter, MemoryVault, response;
+import 'calendar_store_test.dart' show calendarEntry;
 
 void main() {
   testWidgets('expense report distinguishes loading, errors, retry and empty', (
@@ -85,45 +88,33 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.platformDispatcher.clearAllTestValues);
       final now = DateTime.utc(2026, 12, 7);
+      final requests = <String>[];
       final container = await _openApp(tester, (request) async {
-        switch (request.path) {
-          case '/reports/daily-totals':
-            return response({
-              'data': {
-                'days': [
-                  {
-                    'date': '2026-12-07',
-                    'income': 50000,
-                    'expense': 2500,
-                    'count': 39,
-                  },
-                ],
-              },
-            });
-          case '/reports/daily-entries':
-            final selected = request.queryParameters['date'] == '2026-12-07';
-            return response({
-              'data': {
-                'items': [
-                  if (selected)
-                    {
-                      'id': 'fee',
-                      'type': 'transfer',
-                      'status': 'posted',
-                      'transaction_at': '2026-12-07T12:30:00Z',
-                      'source_wallet': {'name': 'BCA'},
-                      'destination_wallet': {'name': 'GoPay'},
-                      'amount': 250000,
-                      'admin_fee': 2500,
-                    },
-                ],
-                'has_more': selected,
-                if (selected) 'next_cursor': 'next',
-              },
-            });
-          default:
-            return _defaults(request);
+        requests.add(request.path);
+        if (request.path == '/transactions') {
+          return response({
+            'data': {
+              'items': [
+                calendarEntry(
+                  'fee',
+                  'transfer',
+                  250000,
+                  fee: 2500,
+                  at: '2026-12-07T12:30:00Z',
+                ),
+                calendarEntry(
+                  'income',
+                  'income',
+                  50000,
+                  source: null,
+                  at: '2026-12-07T11:00:00Z',
+                ),
+              ],
+              'has_more': false,
+            },
+          });
         }
+        return _defaults(request);
       }, now: now);
       final controller = container.read(appProvider.notifier);
       unawaited(controller.selectTab(AppTab.reports));
@@ -132,7 +123,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Biaya Admin'), findsOneWidget);
       expect(find.textContaining('19:30 WIB · BCA'), findsOneWidget);
-      expect(find.text('39 pencatatan'), findsOneWidget);
+      expect(find.text('2 pencatatan'), findsOneWidget);
       expect(find.textContaining('250.000'), findsNothing);
       expect(
         find.bySemanticsLabel(
@@ -147,7 +138,7 @@ void main() {
           )
           .first;
       final totals = find
-          .ancestor(of: find.text('39 pencatatan'), matching: find.byType(Card))
+          .ancestor(of: find.text('2 pencatatan'), matching: find.byType(Card))
           .first;
       if (width < 700) {
         expect(
@@ -176,6 +167,10 @@ void main() {
       expect(controller.calendarDate.day, 8);
       expect(find.text('Belum ada arus kas'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      expect(
+        requests.any((path) => path.startsWith('/reports/daily-')),
+        isFalse,
+      );
     });
   }
 }
@@ -194,9 +189,11 @@ Future<ProviderContainer> _openApp(
   final dio = Dio(BaseOptions(baseUrl: 'https://test.local'));
   dio.httpClientAdapter = FakeAdapter(handle);
   final api = ApiClient(baseUrl: dio.options.baseUrl, vault: vault, dio: dio);
+  final store = _WidgetCalendarStore();
   final container = ProviderContainer(
     overrides: [
       apiProvider.overrideWithValue(api),
+      calendarStoreProvider.overrideWithValue(store),
       if (now != null) currentTimeProvider.overrideWithValue(() => now),
     ],
   );
@@ -215,6 +212,59 @@ ResponseBody _defaults(RequestOptions options) => response({
     '/reports/category-breakdown' => {'total_expense': 0},
     '/payday' => {'status': 'unavailable'},
     '/dashboard/summary' => {'total_balance': 0},
+    '/transactions' => {'items': [], 'has_more': false},
     _ => {'items': []},
   },
 });
+
+// The database contract is exercised against SQLite in calendar_store_test.dart.
+class _WidgetCalendarStore extends CalendarStore {
+  final _months = <String, Json>{};
+  final _days = <String, Json>{};
+  DateTime? _synced;
+
+  @override
+  Future<void> replace(
+    String accountId,
+    Iterable<Json> items,
+    DateTime syncedAt,
+  ) async {
+    _synced = syncedAt;
+    _months.clear();
+    _days.clear();
+    if (items.isNotEmpty) {
+      _months['2026-12'] = {
+        'days': [
+          {'date': '2026-12-07', 'income': 50000, 'expense': 2500, 'count': 2},
+        ],
+      };
+      _days['2026-12-07'] = {'items': items.toList(), 'has_more': false};
+    }
+  }
+
+  @override
+  Future<CalendarSnapshot?> month(
+    String accountId,
+    DateTime month, {
+    String? walletId,
+  }) async {
+    final synced = _synced;
+    if (synced == null) return null;
+    return (
+      data: _months[isoDay(month).substring(0, 7)] ?? {'days': []},
+      syncedAt: synced,
+    );
+  }
+
+  @override
+  Future<CalendarSnapshot?> day(
+    String accountId,
+    DateTime date, {
+    String? walletId,
+    String? cursor,
+  }) async {
+    final synced = _synced;
+    if (synced == null) return null;
+    return (data: _days[isoDay(date)] ?? {'items': []}, syncedAt: synced);
+  }
+}

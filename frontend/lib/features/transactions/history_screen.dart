@@ -262,7 +262,8 @@ Future<void> openDetail(BuildContext context, String id) => showDialog(
 
 class TransactionDetail extends ConsumerStatefulWidget {
   final String id;
-  const TransactionDetail({super.key, required this.id});
+  final Entry? localEntry;
+  const TransactionDetail({super.key, required this.id, this.localEntry});
   @override
   ConsumerState<TransactionDetail> createState() => _TransactionDetailState();
 }
@@ -274,7 +275,8 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
   @override
   void initState() {
     super.initState();
-    load();
+    entry = widget.localEntry;
+    if (entry == null) load();
   }
 
   Future<void> load() async {
@@ -347,7 +349,10 @@ class _TransactionDetailState extends ConsumerState<TransactionDetail> {
       title: 'Detail pencatatan',
       busy: busy,
       actions: [
-        if (e != null && e.type != 'reversal' && !reversed)
+        if (widget.localEntry == null &&
+            e != null &&
+            e.type != 'reversal' &&
+            !reversed)
           OutlinedButton(
             onPressed: busy || pending != null ? null : reverse,
             child: const Text('Batalkan pencatatan'),
