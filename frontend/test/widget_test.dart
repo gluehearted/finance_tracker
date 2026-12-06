@@ -167,6 +167,7 @@ void main() {
                 'net_cash_flow': 0,
               },
             }),
+            '/payday' => response({}, status: 404),
             '/reports/category-breakdown' => response({
               'data': {'total_expense': 0, 'expense_by_category': []},
             }),

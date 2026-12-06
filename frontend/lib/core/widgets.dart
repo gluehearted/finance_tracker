@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'kosi.dart';
 import 'models.dart';
+import 'state.dart';
 import 'theme.dart';
 
 String displayMoney(int amount, {required bool hidden}) =>
@@ -238,6 +239,45 @@ class ToneIcon extends StatelessWidget {
       child: Icon(icon, color: tone.foreground, size: 22),
     ),
   );
+}
+
+class FetchNotice extends StatelessWidget {
+  const FetchNotice({
+    super.key,
+    required this.status,
+    required this.hasData,
+    required this.subject,
+    required this.retry,
+  });
+
+  final FetchStatus status;
+  final bool hasData;
+  final String subject;
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (status.loading && !hasData) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: LinearProgressIndicator(semanticsLabel: 'Memuat $subject'),
+      );
+    }
+    if (status.error != null) {
+      return StatusNotice(
+        icon: Icons.cloud_off_outlined,
+        tone: context.palette.expense,
+        title: 'Gagal memuat $subject',
+        detail: [
+          status.error!,
+          if (status.syncedAt case final time?)
+            'Data terakhir disinkronkan ${dateLabel(time)}',
+        ].join('\n'),
+        action: TextButton(onPressed: retry, child: const Text('Coba lagi')),
+      );
+    }
+    return const SizedBox.shrink();
+  }
 }
 
 class StatusNotice extends StatelessWidget {

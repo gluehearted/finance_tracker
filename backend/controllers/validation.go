@@ -47,9 +47,10 @@ func domainError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, services.ErrIdempotencyConflict):
 		utils.ConflictResponse(c, err.Error(), nil)
-	case errors.Is(err, services.ErrWalletNotFound), errors.Is(err, services.ErrTransactionNotFound), errors.Is(err, services.ErrCategoryNotFound):
+	case errors.Is(err, services.ErrWalletNotFound), errors.Is(err, services.ErrTransactionNotFound), errors.Is(err, services.ErrCategoryNotFound), errors.Is(err, services.ErrReserveNotFound), errors.Is(err, services.ErrBillNotFound):
 		utils.NotFoundResponse(c, err.Error())
-	case errors.Is(err, services.ErrInvalidInput), errors.Is(err, services.ErrInsufficientBalance), errors.Is(err, services.ErrWalletArchived), errors.Is(err, services.ErrInvalidCategory), errors.Is(err, services.ErrCategoryTypeMismatch), errors.Is(err, services.ErrSameWalletTransfer), errors.Is(err, services.ErrAlreadyReversed), errors.Is(err, services.ErrCannotReverseReversal), errors.Is(err, services.ErrCannotArchiveDefault), errors.Is(err, services.ErrWalletHasBalance), errors.Is(err, services.ErrWalletHasHistory):
+	case errors.Is(err, services.ErrInvalidInput), errors.Is(err, services.ErrInsufficientBalance), errors.Is(err, services.ErrWalletArchived), errors.Is(err, services.ErrInvalidCategory), errors.Is(err, services.ErrCategoryTypeMismatch), errors.Is(err, services.ErrSameWalletTransfer), errors.Is(err, services.ErrAlreadyReversed), errors.Is(err, services.ErrCannotReverseReversal), errors.Is(err, services.ErrCannotArchiveDefault), errors.Is(err, services.ErrWalletHasBalance), errors.Is(err, services.ErrWalletHasHistory), errors.Is(err, services.ErrWalletHasActiveReserves),
+		errors.Is(err, services.ErrReserveFunds), errors.Is(err, services.ErrReserveClose):
 		utils.UnprocessableResponse(c, err.Error(), nil)
 	default:
 		databaseError(c, err)

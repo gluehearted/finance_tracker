@@ -11,8 +11,9 @@ import 'package:frontend/core/state.dart';
 import 'api_test.dart' show FakeAdapter, MemoryVault, response;
 
 Future<ProviderContainer> signedIn(
-  Future<ResponseBody> Function(RequestOptions) handler,
-) async {
+  Future<ResponseBody> Function(RequestOptions) handler, {
+  DateTime Function()? now,
+}) async {
   final vault = MemoryVault();
   vault.values['session'] = jsonEncode({
     'user_id': 'account',
@@ -32,7 +33,10 @@ Future<ProviderContainer> signedIn(
   });
   final api = ApiClient(baseUrl: dio.options.baseUrl, vault: vault, dio: dio);
   final container = ProviderContainer(
-    overrides: [apiProvider.overrideWithValue(api)],
+    overrides: [
+      apiProvider.overrideWithValue(api),
+      if (now != null) currentTimeProvider.overrideWithValue(now),
+    ],
   );
   final loaded = Completer<void>();
   final listener = container.listen(appProvider, (_, current) {
@@ -50,6 +54,7 @@ ResponseBody snapshot(String path) => response({
     '/wallets' => {'wallets': []},
     '/categories' => {'categories': []},
     '/dashboard/summary' => {'total_balance': 100},
+    '/payday' => {'status': 'unconfigured'},
     '/transactions/recent' => {'items': []},
     '/transactions' => {'items': [], 'has_more': false},
     '/reports/category-breakdown' => {'total_expense': 200},
@@ -59,7 +64,7 @@ ResponseBody snapshot(String path) => response({
 
 void main() {
   test(
-    'warm Home coalesces refreshes and fetches only its three endpoints',
+    'warm Home coalesces refreshes and fetches only active sections',
     () async {
       final paths = <String>[];
       final container = await signedIn((options) async {
@@ -68,7 +73,12 @@ void main() {
       });
       addTearDown(container.dispose);
       final controller = container.read(appProvider.notifier);
-      const home = ['/wallets', '/dashboard/summary', '/transactions/recent'];
+      const home = [
+        '/wallets',
+        '/dashboard/summary',
+        '/transactions/recent',
+        '/payday',
+      ];
       expect(paths, unorderedEquals(home));
       paths.clear();
       await Future.wait([controller.refresh(), controller.refresh()]);

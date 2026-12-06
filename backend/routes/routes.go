@@ -73,6 +73,12 @@ func SetupRouter() *gin.Engine {
 				wallets.POST("/:id/restore", controllers.RestoreWallet)
 				wallets.POST("/:id/opening-balance", controllers.CorrectOpeningBalance)
 				wallets.DELETE("/:id", controllers.DeleteWallet)
+				reserves := wallets.Group("/:id/reserves")
+				reserves.GET("", controllers.ListReserves)
+				reserves.POST("", controllers.SaveReserve)
+				reserves.POST("/:reserve_id", controllers.SaveReserve)
+				reserves.POST("/:reserve_id/allocation", controllers.AdjustReserve)
+				reserves.POST("/:reserve_id/close", controllers.CloseReserve)
 			}
 
 			// Transaction routes
@@ -100,6 +106,13 @@ func SetupRouter() *gin.Engine {
 				categories.POST("/:id/archive", controllers.ArchiveCategory)
 			}
 
+			payday := protected.Group("/payday")
+			payday.GET("", controllers.GetPaydayPlan)
+			payday.POST("/settings", controllers.SavePaydaySettings)
+			payday.POST("/bills", controllers.SavePaydayBill)
+			payday.POST("/bills/:id", controllers.SavePaydayBill)
+			payday.POST("/bills/:id/paid", controllers.SetPaydayBillPaid)
+
 			// Dashboard & reports
 			dashboard := protected.Group("/dashboard")
 			{
@@ -110,6 +123,8 @@ func SetupRouter() *gin.Engine {
 			{
 				reports.GET("/category-breakdown", controllers.GetCategoryBreakdown)
 				reports.GET("/reconciliation", controllers.GetReconciliation)
+				reports.GET("/daily-totals", controllers.DailyTotals)
+				reports.GET("/daily-entries", controllers.DailyEntries)
 			}
 		}
 	}

@@ -8,6 +8,7 @@ import '../../core/widgets.dart';
 import '../reports/reports_screen.dart';
 import '../transactions/history_screen.dart';
 import '../transactions/transaction_form.dart';
+import 'payday_card.dart';
 
 class HomeScreen extends ConsumerWidget {
   final bool animateGreeting;
@@ -149,6 +150,7 @@ class HomeScreen extends ConsumerWidget {
             );
           },
         ),
+        const PaydayCard(),
         const SectionTitle('Ringkasan periode'),
         const PeriodPicker(),
         const SizedBox(height: 12),

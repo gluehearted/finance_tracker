@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -480,6 +481,32 @@ func TestPrivateSchemaRuntimeRole(t *testing.T) {
 		}
 		if _, e := services.NewTransactionService(tx).CreateTransaction(u.ID, models.CreateTransactionInput{Type: models.TypeIncome, Amount: 1000, WalletID: w.ID, CategoryID: c.ID}, uuid.NewString()); e != nil {
 			return e
+		}
+		wallets := services.NewWalletService(tx)
+		reserve, e := wallets.SaveReserve(u.ID, w.ID, "", uuid.NewString(), models.ReserveInput{Name: "Runtime pos"})
+		if e != nil {
+			return e
+		}
+		if _, e := wallets.AdjustReserve(u.ID, w.ID, reserve.ID, uuid.NewString(), 400); e != nil {
+			return e
+		}
+		if wallet, e := wallets.GetWallet(u.ID, w.ID); e != nil || wallet.Reserved != 400 {
+			return fmt.Errorf("read reserve as runtime: %+v %v", wallet, e)
+		}
+		payday := services.NewPaydayService(tx)
+		buffer := int64(0)
+		input := models.PaydayInput{PaydayDate: "2024-02-29", Buffer: &buffer, WalletIDs: []string{w.ID}}
+		now := time.Date(2024, 2, 27, 0, 0, 0, 0, services.WIB)
+		for range 2 {
+			if _, e := payday.SaveSettings(u.ID, uuid.NewString(), input, now); e != nil {
+				return e
+			}
+		}
+		if _, e := payday.SaveBill(u.ID, "", uuid.NewString(), models.PaydayBillInput{Name: "Runtime bill", Amount: 100, DueDate: input.PaydayDate}); e != nil {
+			return e
+		}
+		if plan, e := payday.Plan(u.ID, now); e != nil || plan.Safe == nil || *plan.Safe != 500 {
+			return fmt.Errorf("read payday as runtime: %+v %v", plan, e)
 		}
 		if e := migrations.Ready(tx); e != nil {
 			return e

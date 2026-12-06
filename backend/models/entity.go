@@ -67,16 +67,18 @@ type RefreshSession struct {
 }
 
 type Wallet struct {
-	ID         string     `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID     string     `gorm:"type:uuid;not null;index" json:"user_id"`
-	Name       string     `gorm:"type:varchar(255);not null" json:"name"`
-	WalletType WalletType `gorm:"type:varchar(20);not null" json:"wallet_type"`
-	Currency   string     `gorm:"type:varchar(10);not null;default:'IDR'" json:"currency"`
-	Balance    int64      `gorm:"type:bigint;not null;default:0" json:"balance"`
-	IsDefault  bool       `gorm:"default:false" json:"is_default"`
-	IsArchived bool       `gorm:"default:false;index" json:"is_archived"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID           string     `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID       string     `gorm:"type:uuid;not null;index" json:"user_id"`
+	Name         string     `gorm:"type:varchar(255);not null" json:"name"`
+	WalletType   WalletType `gorm:"type:varchar(20);not null" json:"wallet_type"`
+	Currency     string     `gorm:"type:varchar(10);not null;default:'IDR'" json:"currency"`
+	Balance      int64      `gorm:"type:bigint;not null;default:0" json:"balance"`
+	Reserved     int64      `gorm:"->;-:migration" json:"reserved"`
+	ReserveCount int64      `gorm:"->;-:migration" json:"reserve_count"`
+	IsDefault    bool       `gorm:"default:false" json:"is_default"`
+	IsArchived   bool       `gorm:"default:false;index" json:"is_archived"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 type Category struct {

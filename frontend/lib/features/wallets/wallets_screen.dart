@@ -4,6 +4,7 @@ import '../../core/models.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'wallet_reserves.dart';
 
 class WalletsScreen extends ConsumerWidget {
   const WalletsScreen({super.key});
@@ -71,6 +72,15 @@ class WalletsScreen extends ConsumerWidget {
               displayMoney(wallet.balance, hidden: hidden),
               style: text.titleLarge?.copyWith(fontFeatures: tabularFigures),
             ),
+            if (!wallet.archived && wallet.reserved != null)
+              Text('Uang bebas ${displayMoney(wallet.free, hidden: hidden)}'),
+            if (wallet.reserveCount > 0)
+              Text('${wallet.reserveCount} pos tabungan aktif'),
+            if (wallet.reserveShortfall)
+              Text(
+                'Pos kekurangan dana',
+                style: TextStyle(color: colors.expense.foreground),
+              ),
           ],
         ),
         trailing: PopupMenuButton<String>(
@@ -79,6 +89,11 @@ class WalletsScreen extends ConsumerWidget {
           itemBuilder: (_) => [
             if (!wallet.archived) ...[
               const PopupMenuItem(value: 'edit', child: Text('Ubah dompet')),
+              if (wallet.reserved != null)
+                const PopupMenuItem(
+                  value: 'reserves',
+                  child: Text('Pos tabungan'),
+                ),
               if (!wallet.isDefault)
                 const PopupMenuItem(
                   value: 'default',
@@ -115,6 +130,22 @@ class WalletsScreen extends ConsumerWidget {
     final controller = ref.read(appProvider.notifier);
     if (action == 'edit') {
       await openWallet(context, wallet: w);
+      return;
+    }
+    if (action == 'reserves') {
+      await openWalletReserves(context, w);
+      return;
+    }
+    if ((action == 'archive' || action == 'delete') && w.reserveCount > 0) {
+      final manageReserves = await confirm(
+        context,
+        '${w.reserveCount} pos tabungan aktif',
+        'Lepas alokasi dan tutup pos di ${w.name} terlebih dahulu.',
+        action: 'Kelola pos',
+      );
+      if (manageReserves && context.mounted) {
+        await openWalletReserves(context, w);
+      }
       return;
     }
     if (action == 'opening') {

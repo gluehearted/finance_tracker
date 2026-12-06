@@ -23,7 +23,7 @@ func lockAccount(tx *gorm.DB, userID string) error {
 	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status = 'active'", userID).First(&user).Error
 }
 
-func mutate[T any](db *gorm.DB, userID, key, operation string, payload any, fn func(*gorm.DB) (*T, error)) (*T, error) {
+func mutate[T any](db *gorm.DB, userID, key, operation string, payload any, fn func(*gorm.DB) (*T, error), details ...*models.AuditEvent) (*T, error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,12 @@ func mutate[T any](db *gorm.DB, userID, key, operation string, payload any, fn f
 				return err
 			}
 		}
-		return tx.Create(&models.AuditEvent{UserID: &userID, EventType: operation, Action: "committed"}).Error
+		event := &models.AuditEvent{}
+		if len(details) > 0 {
+			event = details[0]
+		}
+		event.UserID, event.EventType, event.Action = &userID, operation, "committed"
+		return tx.Create(event).Error
 	})
 	return result, err
 }

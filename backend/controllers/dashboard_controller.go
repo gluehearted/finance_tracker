@@ -44,7 +44,7 @@ func GetDashboardSummary(c *gin.Context) {
 	}
 
 	dashService := services.NewDashboardService(requestDB(c))
-	summary, err := dashService.GetDashboardSummary(userID.(string), period, start, end)
+	summary, err := dashService.GetDashboardSummary(userID.(string), period, start, end, c.Query("wallet_id"))
 	if err != nil {
 		databaseError(c, err)
 		return

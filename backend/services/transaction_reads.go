@@ -97,15 +97,18 @@ func (s *TransactionService) CursorTransactions(userID string, filter Transactio
 	}
 	// Only the account and result-set filters bind a cursor. The page size may change.
 	filter.Limit = 0
-	key, err := json.Marshal(struct {
+	return paginateTransactions(transactionQuery(s.db, userID, filter), limit, token, struct {
 		UserID string
 		Filter TransactionFilter
 	}{userID, filter})
+}
+
+func paginateTransactions(q *gorm.DB, limit int, token string, filters any) (TransactionCursorPage, error) {
+	key, err := json.Marshal(filters)
 	if err != nil {
 		return TransactionCursorPage{}, err
 	}
 	scope := sha256.Sum256(key)
-	q := transactionQuery(s.db, userID, filter)
 	if token != "" {
 		if len(token) > 512 {
 			return TransactionCursorPage{}, ErrInvalidInput

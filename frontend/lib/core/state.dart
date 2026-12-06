@@ -13,13 +13,38 @@ final appProvider = NotifierProvider<AppController, AppData>(AppController.new);
 
 enum AppTab { home, wallets, history, reports }
 
-enum _Section { wallets, categories, summary, recent, history, report }
+final currentTimeProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+enum _Section {
+  wallets,
+  categories,
+  summary,
+  recent,
+  history,
+  report,
+  calendarMonth,
+  calendarDay,
+  payday,
+}
+
+class FetchStatus {
+  final bool loading;
+  final DateTime? syncedAt;
+  final String? error;
+  const FetchStatus({this.loading = false, this.syncedAt, this.error});
+}
 
 class AppData {
   final bool booting, loading, hideBalance, online;
   final AppTab tab;
   final bool ready, walletsFresh, cursorHistory, hasMoreHistory;
-  final Json? profile, summary, report;
+  final Json? profile, summary, report, calendarMonth, calendarEntries, payday;
+  final FetchStatus reportStatus,
+      calendarMonthStatus,
+      calendarDayStatus,
+      paydayStatus;
   final List<Wallet> wallets;
   final List<Category> categories;
   final List<Entry> history, recent;
@@ -40,6 +65,13 @@ class AppData {
     this.profile,
     this.summary,
     this.report,
+    this.calendarMonth,
+    this.calendarEntries,
+    this.payday,
+    this.reportStatus = const FetchStatus(),
+    this.calendarMonthStatus = const FetchStatus(),
+    this.calendarDayStatus = const FetchStatus(),
+    this.paydayStatus = const FetchStatus(),
     this.wallets = const [],
     this.categories = const [],
     this.history = const [],
@@ -65,6 +97,15 @@ class AppData {
     Json? profile,
     Json? summary,
     Json? report,
+    Json? calendarMonth,
+    Json? calendarEntries,
+    Json? payday,
+    FetchStatus? reportStatus,
+    FetchStatus? calendarMonthStatus,
+    FetchStatus? calendarDayStatus,
+    FetchStatus? paydayStatus,
+    bool clearCalendarMonth = false,
+    bool clearCalendarEntries = false,
     List<Wallet>? wallets,
     List<Category>? categories,
     List<Entry>? history,
@@ -87,6 +128,17 @@ class AppData {
     profile: profile ?? this.profile,
     summary: clearSummary ? null : summary ?? this.summary,
     report: clearReport ? null : report ?? this.report,
+    calendarMonth: clearCalendarMonth
+        ? null
+        : calendarMonth ?? this.calendarMonth,
+    calendarEntries: clearCalendarEntries
+        ? null
+        : calendarEntries ?? this.calendarEntries,
+    payday: payday ?? this.payday,
+    reportStatus: reportStatus ?? this.reportStatus,
+    calendarMonthStatus: calendarMonthStatus ?? this.calendarMonthStatus,
+    calendarDayStatus: calendarDayStatus ?? this.calendarDayStatus,
+    paydayStatus: paydayStatus ?? this.paydayStatus,
     wallets: wallets ?? this.wallets,
     categories: categories ?? this.categories,
     history: history ?? this.history,
@@ -104,12 +156,18 @@ class AppController extends Notifier<AppData> {
   final _versions = <_Section, int>{};
   final _snapshots = <_Section, DateTime>{};
   final _errors = <_Section, String>{};
-  final _loads = <(_Section, String), (int, Future<void>)>{};
+  final _loads = <(_Section, int, String), Future<void>>{};
   final _historyCursors = <String>[];
   String? _nextCursor;
   static const _catalogLifetime = Duration(minutes: 1);
   String period = 'current_month';
   String? reportWallet;
+  bool showCalendar = false;
+  DateTime? _calendarDate, _periodStart, _paydayDay;
+  final _calendarCursors = <String>[];
+  int get calendarPage => _calendarCursors.length + 1;
+  DateTime get calendarDate => _calendarDate ?? wibDay(_now());
+  DateTime _now() => ref.read(currentTimeProvider)();
   HistoryFilter filter = const HistoryFilter();
   @override
   AppData build() {
@@ -134,6 +192,9 @@ class AppController extends Notifier<AppData> {
     filter = const HistoryFilter();
     period = 'current_month';
     reportWallet = null;
+    showCalendar = false;
+    _calendarDate = _periodStart = _paydayDay = null;
+    _calendarCursors.clear();
   }
 
   void expire() {
@@ -184,25 +245,58 @@ class AppController extends Notifier<AppData> {
     AppTab.home => _Section.summary,
     AppTab.wallets => _Section.wallets,
     AppTab.history => _Section.history,
-    AppTab.reports => _Section.report,
+    AppTab.reports => showCalendar ? _Section.calendarMonth : _Section.report,
   };
 
   List<_Section> get _activeSections => switch (state.tab) {
-    AppTab.home => [_Section.wallets, _Section.summary, _Section.recent],
+    AppTab.home => [
+      _Section.wallets,
+      _Section.summary,
+      _Section.recent,
+      _Section.payday,
+    ],
     AppTab.wallets => [_Section.wallets],
     AppTab.history => [_Section.history, _Section.wallets, _Section.categories],
-    AppTab.reports => [_Section.report, _Section.wallets],
+    AppTab.reports => [
+      if (showCalendar) ...[
+        _Section.calendarMonth,
+        _Section.calendarDay,
+      ] else
+        _Section.report,
+      _Section.wallets,
+    ],
   };
 
   void _updateStatus() {
     final active = _activeSections;
     final error = active
+        .where(
+          (section) => switch (section) {
+            _Section.report ||
+            _Section.calendarMonth ||
+            _Section.calendarDay ||
+            _Section.payday => false,
+            _ => true,
+          },
+        )
         .map((section) => _errors[section])
         .nonNulls
         .firstOrNull;
+    bool loading(_Section section) => _loads.keys.any(
+      (key) => key.$1 == section && key.$2 == (_versions[section] ?? 0),
+    );
+    FetchStatus status(_Section section) => FetchStatus(
+      loading: loading(section),
+      syncedAt: _snapshots[section],
+      error: _errors[section],
+    );
     final primary = _primary;
     state = state.copy(
-      loading: _loads.keys.any((key) => active.contains(key.$1)),
+      loading: active.any(loading),
+      reportStatus: status(_Section.report),
+      calendarMonthStatus: status(_Section.calendarMonth),
+      calendarDayStatus: status(_Section.calendarDay),
+      paydayStatus: status(_Section.payday),
       ready: _snapshots.containsKey(primary),
       syncedAt: _snapshots[primary],
       clearSyncedAt: !_snapshots.containsKey(primary),
@@ -224,11 +318,18 @@ class AppController extends Notifier<AppData> {
     if (force && state.tab == AppTab.history && filter.page != 1) {
       _setHistoryPage(1);
     }
+    if (force &&
+        state.tab == AppTab.reports &&
+        showCalendar &&
+        calendarPage > 1) {
+      _resetCalendarEntries();
+    }
     return _refreshActive(reloadCatalog: force);
   }
 
   Future<void> _refreshActive({bool reloadCatalog = false}) async {
     if (state.profile == null) return;
+    _checkWibRollover();
     await Future.wait([
       for (final part in _activeSections)
         if (part != _Section.categories || reloadCatalog || _catalogStale(part))
@@ -243,7 +344,7 @@ class AppController extends Notifier<AppData> {
 
   bool _catalogStale(_Section part) {
     final time = _snapshots[part];
-    return time == null || DateTime.now().difference(time) >= _catalogLifetime;
+    return time == null || _now().difference(time) >= _catalogLifetime;
   }
 
   Future<void> loadCategories() => _catalogStale(_Section.categories)
@@ -256,7 +357,7 @@ class AppController extends Notifier<AppData> {
       if (force ||
           !state.walletsFresh ||
           walletTime == null ||
-          DateTime.now().difference(walletTime) >= const Duration(seconds: 15))
+          _now().difference(walletTime) >= const Duration(seconds: 15))
         _load(_Section.wallets),
       if (force) _load(_Section.categories) else loadCategories(),
     ]);
@@ -266,7 +367,11 @@ class AppController extends Notifier<AppData> {
     if (state.profile == null) return;
     final epoch = _epoch;
     final version = _versions[section] ?? 0;
-    final cursor = _historyCursors.lastOrNull;
+    final cursor = switch (section) {
+      _Section.calendarDay => _calendarCursors.lastOrNull,
+      _Section.history => _historyCursors.lastOrNull,
+      _ => null,
+    };
     final query = switch (section) {
       _Section.wallets ||
       _Section.categories => <String, dynamic>{'include_archived': true},
@@ -275,23 +380,26 @@ class AppController extends Notifier<AppData> {
         'period': period,
         if (reportWallet != null) 'wallet_id': reportWallet,
       },
+      _Section.calendarMonth => <String, dynamic>{
+        'month': isoDay(calendarDate).substring(0, 7),
+        if (reportWallet != null) 'wallet_id': reportWallet,
+      },
+      _Section.calendarDay => <String, dynamic>{
+        'date': isoDay(calendarDate),
+        if (reportWallet != null) 'wallet_id': reportWallet,
+        if (cursor != null) 'cursor': cursor,
+      },
+      _Section.payday => <String, dynamic>{},
       _Section.recent => <String, dynamic>{'limit': 5},
       _Section.history => filter.query,
     };
-    final loadKey = (
-      section,
-      section == _Section.history ? '$query|$cursor' : '$query',
-    );
+    final loadKey = (section, version, '$query|$cursor');
     final running = _loads[loadKey];
-    bool current() => epoch == _epoch && version == (_versions[section] ?? 0);
-    if (running != null) {
-      await running.$2;
-      if (running.$1 != version && current()) await _load(section);
-      return;
-    }
+    if (running != null) return running;
 
+    bool current() => epoch == _epoch && version == (_versions[section] ?? 0);
     final task = _loadSection(section, query, cursor, current);
-    _loads[loadKey] = (version, task);
+    _loads[loadKey] = task;
     _updateStatus();
     try {
       await task;
@@ -328,6 +436,9 @@ class AppController extends Notifier<AppData> {
         _Section.categories => '/categories',
         _Section.summary => '/dashboard/summary',
         _Section.report => '/reports/category-breakdown',
+        _Section.calendarMonth => '/reports/daily-totals',
+        _Section.calendarDay => '/reports/daily-entries',
+        _Section.payday => '/payday',
         _Section.recent => '/transactions/recent',
         _Section.history => '/transactions',
       };
@@ -368,6 +479,9 @@ class AppController extends Notifier<AppData> {
         ),
         _Section.summary => state.copy(summary: result),
         _Section.report => state.copy(report: result),
+        _Section.calendarMonth => state.copy(calendarMonth: result),
+        _Section.calendarDay => state.copy(calendarEntries: result),
+        _Section.payday => state.copy(payday: result),
         _Section.recent => state.copy(recent: entries()),
         _Section.history => state.copy(
           history: entries(),
@@ -380,7 +494,16 @@ class AppController extends Notifier<AppData> {
         _nextCursor = result['next_cursor'] as String?;
       }
       _errors.remove(section);
-      _snapshots[section] = DateTime.now();
+      _snapshots[section] = _now();
+    } on ApiFailure catch (e) {
+      if (!current()) return;
+      if (section == _Section.payday &&
+          e.status == 404 &&
+          state.payday == null) {
+        state = state.copy(payday: {'status': 'unavailable'});
+      } else {
+        _errors[section] = e.toString();
+      }
     } catch (e) {
       if (current()) _errors[section] = e.toString();
     }
@@ -444,6 +567,7 @@ class AppController extends Notifier<AppData> {
         _Section.recent,
         _Section.history,
         _Section.report,
+        _Section.calendarDay,
       ]);
       _snapshots.remove(_Section.categories);
       await Future.wait([loadCategories(), _refreshActive()]);
@@ -455,7 +579,85 @@ class AppController extends Notifier<AppData> {
   }
 
   Future<void> _refreshAfterWrite() async {
+    if (calendarPage > 1) _resetCalendarEntries();
     await _refreshActive();
+  }
+
+  void _checkWibRollover() {
+    final day = wibDay(_now());
+    final start = switch (period) {
+      'today' => day,
+      'week' => day.subtract(Duration(days: day.weekday - 1)),
+      'current_month' => DateTime.utc(day.year, day.month),
+      _ => null,
+    };
+    if (start != _periodStart) {
+      _periodStart = start;
+      _invalidate([_Section.summary, _Section.report], discard: true);
+      state = state.copy(clearSummary: true, clearReport: true);
+    }
+    if (day != _paydayDay) {
+      _paydayDay = day;
+      _invalidate([_Section.payday]);
+    }
+  }
+
+  Future<void> setReportView({required bool calendar}) async {
+    if (showCalendar == calendar) return;
+    showCalendar = calendar;
+    if (calendar) _calendarDate ??= wibDay(_now());
+    _updateStatus();
+    await _refreshActive();
+  }
+
+  Future<void> selectCalendarDay(DateTime day) async {
+    final previous = calendarDate;
+    if (day == previous) return;
+    _calendarDate = day;
+    final monthChanged =
+        day.year != previous.year || day.month != previous.month;
+    if (monthChanged) _invalidate([_Section.calendarMonth], discard: true);
+    _resetCalendarEntries(clearMonth: monthChanged);
+    if (state.tab != AppTab.reports || !showCalendar) return;
+    await Future.wait([
+      if (monthChanged) _load(_Section.calendarMonth),
+      _load(_Section.calendarDay),
+    ]);
+  }
+
+  Future<void> moveCalendarMonth(int delta) {
+    final current = calendarDate;
+    final lastDay = DateTime.utc(current.year, current.month + delta + 1, 0);
+    final day = current.day <= lastDay.day ? current.day : lastDay.day;
+    return selectCalendarDay(DateTime.utc(lastDay.year, lastDay.month, day));
+  }
+
+  Future<void> moveCalendarPage({required bool next}) async {
+    if (next) {
+      final cursor = state.calendarEntries?['next_cursor'] as String?;
+      if (cursor == null) return;
+      _calendarCursors.add(cursor);
+    } else {
+      if (_calendarCursors.isEmpty) return;
+      _calendarCursors.removeLast();
+    }
+    _invalidate([_Section.calendarDay], discard: true);
+    state = state.copy(
+      clearCalendarEntries: true,
+      calendarDayStatus: const FetchStatus(),
+    );
+    await _load(_Section.calendarDay);
+  }
+
+  void _resetCalendarEntries({bool clearMonth = false}) {
+    _calendarCursors.clear();
+    _invalidate([_Section.calendarDay], discard: true);
+    state = state.copy(
+      clearCalendarEntries: true,
+      clearCalendarMonth: clearMonth,
+      calendarDayStatus: const FetchStatus(),
+      calendarMonthStatus: clearMonth ? const FetchStatus() : null,
+    );
   }
 
   void _setHistoryPage(int page) {
@@ -497,21 +699,29 @@ class AppController extends Notifier<AppData> {
     }
     if (selectedPeriod != null && selectedPeriod != period) {
       period = selectedPeriod;
+      _periodStart = null;
       _invalidate([_Section.summary, _Section.report], discard: true);
-      state = state.copy(clearSummary: true, clearReport: true);
+      state = state.copy(
+        clearSummary: true,
+        clearReport: true,
+        reportStatus: const FetchStatus(),
+      );
     }
     final selectedWallet = clearWallet ? null : wallet ?? reportWallet;
     if (selectedWallet != reportWallet) {
       reportWallet = selectedWallet;
-      _invalidate([_Section.report], discard: true);
-      state = state.copy(clearReport: true);
+      _invalidate([_Section.report, _Section.calendarMonth], discard: true);
+      state = state.copy(clearReport: true, reportStatus: const FetchStatus());
+      _resetCalendarEntries(clearMonth: true);
     }
+    _checkWibRollover();
+    _updateStatus();
     if (history != null) {
       await _load(_Section.history);
     } else if (state.tab == AppTab.home) {
       await _load(_Section.summary);
-    } else {
-      await _load(_Section.report);
+    } else if (state.tab == AppTab.reports) {
+      await _refreshActive();
     }
   }
 

@@ -20,12 +20,12 @@ type WalletService struct{ db *gorm.DB }
 
 func NewWalletService(db *gorm.DB) *WalletService { return &WalletService{db: db} }
 func (s *WalletService) ListWallets(userID string, archived bool) ([]models.Wallet, int64, error) {
-	q := s.db.Where("user_id = ?", userID)
+	q := walletsWithReserves(s.db, userID)
 	if !archived {
-		q = q.Where("is_archived = false")
+		q = q.Where("wallets.is_archived = false")
 	}
 	wallets := []models.Wallet{}
-	if err := q.Order("is_default DESC, created_at, id").Find(&wallets).Error; err != nil {
+	if err := q.Order("wallets.is_default DESC, wallets.created_at, wallets.id").Find(&wallets).Error; err != nil {
 		return nil, 0, err
 	}
 	var total int64
@@ -42,7 +42,7 @@ func (s *WalletService) ListWallets(userID string, archived bool) ([]models.Wall
 }
 func (s *WalletService) GetWallet(userID, id string) (*models.Wallet, error) {
 	var w models.Wallet
-	err := s.db.Where("user_id = ? AND id = ?", userID, id).First(&w).Error
+	err := walletsWithReserves(s.db, userID).Where("wallets.id = ?", id).First(&w).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrWalletNotFound
 	}
@@ -123,6 +123,9 @@ func (s *WalletService) ArchiveWallet(userID, id string) error {
 			return nil, err
 		}
 		w := wallets[id]
+		if err := requireNoActiveReserves(tx, userID, id); err != nil {
+			return nil, err
+		}
 		if w.IsDefault {
 			return nil, ErrCannotArchiveDefault
 		}
@@ -154,6 +157,9 @@ func (s *WalletService) DeleteWallet(userID, id string) error {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, ErrWalletNotFound
 			}
+			return nil, err
+		}
+		if err := requireNoActiveReserves(tx, userID, id); err != nil {
 			return nil, err
 		}
 		if w.IsDefault {

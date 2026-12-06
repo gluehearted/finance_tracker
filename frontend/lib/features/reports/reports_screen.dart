@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'calendar_report.dart';
 
 class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
@@ -14,32 +15,37 @@ class ReportsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(appProvider);
     final controller = ref.read(appProvider.notifier);
-    final items = (data.report?['expense_by_category'] as List? ?? [])
-        .cast<Json>();
-    final total = data.report?['total_expense'] as int? ?? 0;
-    final colors = context.palette;
-    final text = Theme.of(context).textTheme;
-    final chartColors = [
-      colors.expense.foreground,
-      colors.income.foreground,
-      colors.transfer.foreground,
-      colors.pending.foreground,
-      colors.border,
-    ];
-    String money(int amount) => displayMoney(amount, hidden: data.hideBalance);
+    final calendar = controller.showCalendar;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionTitle('Laporan pengeluaran'),
+        const SectionTitle('Laporan'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Ringkasan'),
+              selected: !calendar,
+              onSelected: (_) => controller.setReportView(calendar: false),
+            ),
+            ChoiceChip(
+              label: const Text('Kalender'),
+              selected: calendar,
+              onSelected: (_) => controller.setReportView(calendar: true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
-            const PeriodPicker(),
+            if (!calendar) const PeriodPicker(),
             SizedBox(
-              width: 220,
+              width: 235,
               child: DropdownButtonFormField<String>(
-                key: ValueKey(controller.reportWallet),
+                key: ValueKey((controller.reportWallet, calendar)),
                 initialValue:
                     data.wallets.any(
                       (wallet) => wallet.id == controller.reportWallet,
@@ -47,8 +53,10 @@ class ReportsScreen extends ConsumerWidget {
                     ? controller.reportWallet
                     : null,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Dompet pengeluaran',
+                decoration: InputDecoration(
+                  labelText: calendar
+                      ? 'Dompet arus kas'
+                      : 'Dompet pengeluaran',
                 ),
                 items: [
                   const DropdownMenuItem(child: Text('Semua dompet')),
@@ -68,12 +76,55 @@ class ReportsScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
-        if (data.ready && total == 0)
+        if (calendar) const CalendarReport() else const _ExpenseSummary(),
+      ],
+    );
+  }
+}
+
+class _ExpenseSummary extends ConsumerWidget {
+  const _ExpenseSummary();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(appProvider);
+    final controller = ref.read(appProvider.notifier);
+    final report = data.report;
+    final range = report?['period'] as Json?;
+    final items = (report?['expense_by_category'] as List? ?? []).cast<Json>();
+    final total = report?['total_expense'] as int? ?? 0;
+    final colors = context.palette;
+    final text = Theme.of(context).textTheme;
+    final chartColors = [
+      colors.expense.foreground,
+      colors.income.foreground,
+      colors.transfer.foreground,
+      colors.pending.foreground,
+      colors.border,
+    ];
+    String money(int amount) => displayMoney(amount, hidden: data.hideBalance);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Laporan pengeluaran'),
+        if (range != null)
+          Text(
+            reportRange(range, rolling: controller.period == '7d'),
+            style: text.bodyMedium,
+          ),
+        FetchNotice(
+          status: data.reportStatus,
+          hasData: report != null,
+          subject: 'laporan pengeluaran',
+          retry: () => controller.refresh(),
+        ),
+        const SizedBox(height: 16),
+        if (report != null && total == 0)
           const EmptyState(
             'Belum ada pengeluaran',
             'Pengeluaran dan biaya admin pada periode pilihan akan tampil di sini.',
           )
-        else if (data.ready) ...[
+        else if (report != null) ...[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),

@@ -77,11 +77,19 @@ func PeriodAt(now time.Time, period string, start, end *time.Time) PeriodRange {
 func CalculatePeriodRange(period string, start, end *time.Time) PeriodRange {
 	return PeriodAt(time.Now(), period, start, end)
 }
-func (s *DashboardService) GetDashboardSummary(userID, period string, start, end *time.Time) (*DashboardSummary, error) {
+func (s *DashboardService) GetDashboardSummary(userID, period string, start, end *time.Time, walletIDs ...string) (*DashboardSummary, error) {
 	rng := CalculatePeriodRange(period, start, end)
 	summary := DashboardSummary{Period: rng}
+	walletID := ""
+	if len(walletIDs) > 0 {
+		walletID = walletIDs[0]
+	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Wallet{}).Where("user_id = ? AND is_archived = false", userID).Select("COALESCE(SUM(balance),0)").Scan(&summary.TotalBalance).Error; err != nil {
+		wallets := tx.Model(&models.Wallet{}).Where("user_id = ? AND is_archived = false", userID)
+		if walletID != "" {
+			wallets = wallets.Where("id = ?", walletID)
+		}
+		if err := wallets.Select("COALESCE(SUM(balance),0)").Scan(&summary.TotalBalance).Error; err != nil {
 			return err
 		}
 		var sums struct {
@@ -89,7 +97,7 @@ func (s *DashboardService) GetDashboardSummary(userID, period string, start, end
 			Expense int64
 			Fee     int64
 		}
-		if err := tx.Model(&models.Transaction{}).Where("user_id = ? AND status = 'posted' AND transaction_at >= ? AND transaction_at < ?", userID, rng.Start, rng.End).Select("COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) expense, COALESCE(SUM(CASE WHEN type='transfer' THEN admin_fee ELSE 0 END),0) fee").Scan(&sums).Error; err != nil {
+		if err := postedCashFlow(tx, userID, rng, walletID).Select("COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) expense, COALESCE(SUM(CASE WHEN type='transfer' THEN admin_fee ELSE 0 END),0) fee").Scan(&sums).Error; err != nil {
 			return err
 		}
 		summary.TotalIncome = sums.Income
@@ -112,18 +120,12 @@ func (s *DashboardService) GetCategoryBreakdown(userID, period string, start, en
 	}
 	// Aggregate direct expenses and transfer fees before joining category names.
 	// A zero-fee transfer contributes neither an amount nor a count.
-	q := s.db.Table("transactions t").Where(
-		"t.user_id = ? AND t.status = 'posted' AND t.transaction_at >= ? AND t.transaction_at < ? AND (t.type = 'expense' OR (t.type = 'transfer' AND t.admin_fee > 0))",
-		userID, rng.Start, rng.End,
-	)
-	if walletID != "" {
-		q = q.Where("t.source_wallet_id = ?", walletID)
-	}
+	q := postedCashFlow(s.db, userID, rng, walletID).Where("type <> 'income'")
 	aggregates := q.Select(`
-		t.type, CASE WHEN t.type = 'expense' THEN t.category_id END AS category_id,
-		SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE t.admin_fee END) AS total_amount,
+		type, CASE WHEN type = 'expense' THEN category_id END AS category_id,
+		SUM(CASE WHEN type = 'expense' THEN amount ELSE admin_fee END) AS total_amount,
 		COUNT(*) AS transaction_count
-	`).Group("t.type, CASE WHEN t.type = 'expense' THEN t.category_id END")
+	`).Group("type, CASE WHEN type = 'expense' THEN category_id END")
 	items := []CategoryExpenseItem{}
 	err := s.db.Table("(?) a", aggregates).
 		Joins("JOIN categories c ON c.user_id = ? AND ((a.type = 'expense' AND c.id = a.category_id) OR (a.type = 'transfer' AND c.is_system = true AND c.name = 'Biaya Admin'))", userID).
