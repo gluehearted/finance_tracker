@@ -31,4 +31,4 @@ go run ./cmd/operator -action reset-password -email alias@example.com
 
 Pemulihan kata sandi hanya lewat terminal interaktif, meminta dua kali tanpa echo, dan mencabut semua sesi secara atomik. Jangan memasukkan kata sandi ke argumen command.
 
-Produksi memakai migrasi owner sekali sebelum deploy, lalu `RUN_MIGRATIONS=false` dengan role runtime terbatas. [Panduan deploy](../docs/DEPLOYMENT.md) dan [kontrak API](../docs/API_CONTRACTS.md).
+Produksi memakai migrasi owner sekali sebelum deploy, lalu `RUN_MIGRATIONS=false` dengan role runtime terbatas. Lihat **Deployment dan CI/CD** serta **Kontrak API** melalui indeks proyek di vault Obsidian `gabs_private-project`.

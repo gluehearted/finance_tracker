@@ -40,13 +40,17 @@ Test melakukan login, membuat BCA/GoPay, pemasukan, pengeluaran, transfer, pemba
 
 ## Rilis pribadi
 
-Android application ID: `id.kucingkeuangan.personal`. Salin `android/key.properties.example` ke `android/key.properties`, isi lokasi keystore privat dan kredensial lokal. Release tidak memakai debug signing. Naikkan build number dan gunakan kunci yang sama untuk update.
+Android application ID: `id.kucingkeuangan.personal`. Salin `android/key.properties.example` ke `android/key.properties`, isi lokasi keystore privat dan kredensial lokal. Release tidak memakai debug signing. Untuk update gunakan kunci yang sama dan pastikan build number lebih tinggi dari versi yang terpasang. Nomor versi dan build bawaan berasal dari `pubspec.yaml`.
 
 ```sh
-flutter build apk --release --build-number=2 --dart-define=API_BASE_URL=https://your-service.onrender.com/api/v1
-flutter build macos --release --build-number=2 --dart-define=API_BASE_URL=https://your-service.onrender.com/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=https://your-service.onrender.com/api/v1
+flutter build macos --release --dart-define=API_BASE_URL=https://your-service.onrender.com/api/v1
 ```
 
 macOS target minimum 12.0 dan bundle ID `id.kucingkeuangan.personal`. Build debug dan profile memakai ad hoc signing dan login Keychain, dengan layanan sesi tersendiri. Untuk distribusi macOS release, pilih tim dan sertifikat Apple di Xcode agar build bisa memakai entitlement Keychain dan data protection Keychain.
+
+Panduan memasang APK di Samsung dan mengganti bundel `.app` di Finder ada pada **Rilis ikon dan update KucingKeuangan** di indeks Obsidian proyek.
+
+Untuk mengekspor ulang ikon Android dan macOS, jalankan `swift frontend/tool/generate_app_icons.swift` dari root repo.
 
 ⌘N membuka Catat di desktop; Tab mengubah fokus dan Esc menutup dialog saat tidak menyimpan. Android memakai navigasi bawah dan form yang dapat di-scroll saat keyboard terbuka.

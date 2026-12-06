@@ -30,4 +30,4 @@ flutter analyze
 flutter test
 ```
 
-Lihat [kontrak API](docs/API_CONTRACTS.md), [audit implementasi](docs/IMPLEMENTATION_AUDIT.md), [deployment Supabase + Render](docs/DEPLOYMENT.md), dan [pengujian emulator](frontend/README.md).
+Dokumentasi produk, kontrak API, deployment, dan panduan update perangkat ada di Obsidian. Buka `financial-tracker/docs/00-INDEKS-KUCINGFINANCE` di vault `gabs_private-project`. Untuk setup Flutter dan pengujian lokal, lihat [README frontend](frontend/README.md).
